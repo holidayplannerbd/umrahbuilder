@@ -1,15 +1,15 @@
 /* ============================================================
    UMRAH BUILDER — PAGES / BUSINESS / PERFORMANCE
-   Top Performer Logic: Packages, Sales, Tasks, and Time Efficiency
+   Top performer ranking is based on CRM activity and lead outcomes.
    ============================================================ */
 
-/* ==================== CONFIG ==================== */
 const PERF_WEIGHTS = {
-  packages: 20,
-  soldPackages: 20,
-  revenue: 20,
-  tasks: 25,
-  efficiency: 15
+  uniqueLeadsWorked: 20,
+  activityPoints: 25,
+  qualifiedLeads: 15,
+  quotations: 15,
+  wonLeads: 20,
+  reportedLeads: 5
 };
 let performanceTasks = [];
 
@@ -25,6 +25,8 @@ function getPerformanceUserName(uid) {
 
   const profiles = window.__userProfiles || {};
   if (profiles[uid]?.name) return profiles[uid].name;
+  const member = typeof TEAM_MEMBERS !== 'undefined' && TEAM_MEMBERS.find(m => String(m.id) === String(uid));
+  if (member?.name) return member.name;
 
   const cu = window.firebaseAuth?.currentUser;
   if (cu && cu.uid === uid) {
@@ -40,6 +42,8 @@ function getPerformanceUserPhoto(uid) {
 
   const profiles = window.__userProfiles || {};
   if (profiles[uid]?.photo) return profiles[uid].photo;
+  const member = typeof TEAM_MEMBERS !== 'undefined' && TEAM_MEMBERS.find(m => String(m.id) === String(uid));
+  if (member?.photo) return member.photo;
 
   const cu = window.firebaseAuth?.currentUser;
   if (cu && cu.uid === uid) {
@@ -67,7 +71,17 @@ function resolvePerformanceUserId(value, statsMap) {
     [p.uid, p.email, p.name, p.username]
       .some(candidate => String(candidate || '').trim().toLowerCase() === identity)
   );
-  return profile?.uid || '';
+  if (profile?.uid) return profile.uid;
+  const member = typeof TEAM_MEMBERS !== 'undefined' && TEAM_MEMBERS.find(m =>
+    [m.id, m.email, m.name]
+      .some(candidate => String(candidate || '').trim().toLowerCase() === identity)
+  );
+  return member?.id || '';
+}
+
+function resolvePerformanceActor(record, statsMap) {
+  return resolvePerformanceUserId(String(record.by || ''), statsMap)
+    || resolvePerformanceUserId(String(record.byName || ''), statsMap);
 }
 
 /* ==================== BUILD REAL STATS ==================== */
@@ -81,6 +95,12 @@ function buildPerformanceStats(tasks = performanceTasks) {
       statsMap[uid] = {
         uid, role: role || profiles[uid]?.role || 'staff',
         packages: 0, confirmed: 0, revenue: 0, customers: new Set(),
+        assignedLeads: 0, workedLeadIds: new Set(), qualifiedLeadIds: new Set(),
+        quotedLeadIds: new Set(), wonLeadIds: new Set(), lostLeadIds: new Set(),
+        activityCount: 0, activityPoints: 0, manualActivities: 0, systemInitiatedActivities: 0,
+        callsAttempted: 0, callsConnected: 0, whatsappConversations: 0, whatsappInitiated: 0,
+        overdue: 0,
+        dailyLeads: 0, dailySales: 0,
         tasksCompleted: 0, trackedTaskSeconds: 0, trackedTasks: 0,
         averageTaskSeconds: 0
       };
@@ -91,6 +111,9 @@ function buildPerformanceStats(tasks = performanceTasks) {
   Object.values(profiles).forEach(profile => {
     if (profile.uid) ensureStats(profile.uid, profile.role);
   });
+  if (typeof TEAM_MEMBERS !== 'undefined') {
+    TEAM_MEMBERS.forEach(member => ensureStats(member.id, member.role));
+  }
 
   STORE.packages.forEach(p => {
     const uid = p.userId;
@@ -104,6 +127,88 @@ function buildPerformanceStats(tasks = performanceTasks) {
       if (Number.isFinite(revenue)) s.revenue += Math.max(0, revenue);
     }
     if (p.customerName) s.customers.add(p.customerName);
+  });
+
+  const stagePoints = { qualified: 2, interested: 2, quoted: 2, won: 4, lost: 0.5 };
+  const normalizedStage = stage => stage === 'interested' ? 'qualified' : stage;
+  const addLeadStage = (uid, leadId, stage) => {
+    const s = ensureStats(uid);
+    if (!s) return;
+    const normalized = normalizedStage(stage);
+    const stageSet = normalized === 'qualified' ? s.qualifiedLeadIds
+      : normalized === 'quoted' ? s.quotedLeadIds
+      : normalized === 'won' ? s.wonLeadIds
+      : normalized === 'lost' ? s.lostLeadIds
+      : null;
+    if (!stageSet || stageSet.has(leadId)) return;
+    stageSet.add(leadId);
+    s.activityPoints += stagePoints[normalized] || 0;
+  };
+
+  (STORE.followups || []).forEach(f => {
+    const leadId = String(f.id);
+    const ownerId = resolvePerformanceUserId(String(f.assignedTo || ''), statsMap);
+    if (ownerId) {
+      const ownerStats = ensureStats(ownerId);
+      ownerStats.assignedLeads++;
+      const deadline = f.nextDate || f.date;
+      const status = normalizedStage(f.status || 'new');
+      if (!f.completed && !['won', 'lost', 'hold'].includes(status) &&
+          deadline && deadline < new Date().toISOString().slice(0, 10)) ownerStats.overdue++;
+    }
+
+    (f.activities || []).forEach(activity => {
+      const actorId = resolvePerformanceActor(activity, statsMap);
+      if (!actorId) return;
+      const s = ensureStats(actorId);
+      s.workedLeadIds.add(leadId);
+      s.activityCount++;
+      const systemInitiated = activity.verification === 'system_initiated' || activity.verification === 'system_verified';
+      if (systemInitiated) s.systemInitiatedActivities++;
+      else s.manualActivities++;
+
+      const type = String(activity.type || 'other').toLowerCase();
+      const activityWeights = { call: 1.5, whatsapp: 1.5, meeting: 1.5, email: 1, note: 0.5, other: 0.5 };
+      s.activityPoints += systemInitiated ? 0.25 : (activityWeights[type] || 0.5);
+      if (type === 'call') {
+        s.callsAttempted++;
+        if (!systemInitiated && (activity.callOutcome === 'connected' || activity.connected === true)) s.callsConnected++;
+      }
+      if (type === 'whatsapp') {
+        if (systemInitiated) s.whatsappInitiated++;
+        else s.whatsappConversations++;
+      }
+      if (activity.outcome) addLeadStage(actorId, leadId, activity.outcome);
+    });
+
+    (f.auditTrail || []).forEach(event => {
+      if (event.type !== 'status' || !event.to) return;
+      const actorId = resolvePerformanceActor(event, statsMap);
+      if (!actorId) return;
+      const s = ensureStats(actorId);
+      s.workedLeadIds.add(leadId);
+      s.activityPoints += 1;
+      addLeadStage(actorId, leadId, event.to);
+    });
+
+    if (ownerId) {
+      const status = normalizedStage(f.status || 'new');
+      const stageSetName = status === 'qualified' ? 'qualifiedLeadIds'
+        : status === 'quoted' ? 'quotedLeadIds'
+        : status === 'won' ? 'wonLeadIds'
+        : status === 'lost' ? 'lostLeadIds'
+        : '';
+      const alreadyAttributed = stageSetName && Object.values(statsMap).some(s => s[stageSetName].has(leadId));
+      if (stageSetName && !alreadyAttributed) addLeadStage(ownerId, leadId, status);
+    }
+  });
+
+  (STORE.dailyLeadEntries || []).forEach(entry => {
+    if (!entry.employeeId) return;
+    const s = ensureStats(resolvePerformanceUserId(String(entry.employeeId), statsMap));
+    if (!s) return;
+    s.dailyLeads += Number(entry.messenger || 0) + Number(entry.whatsapp || 0);
+    s.dailySales += Number(entry.sales || 0);
   });
 
   tasks.forEach(task => {
@@ -131,6 +236,7 @@ function buildPerformanceStats(tasks = performanceTasks) {
   const result = [];
   for (const uid of Object.keys(statsMap)) {
     const s = statsMap[uid];
+    if (String(s.role || '').toLowerCase() === 'accountant') continue;
     result.push({
       uid,
       role: String(s.role || 'staff').replace(/^./, c => c.toUpperCase()),
@@ -140,39 +246,49 @@ function buildPerformanceStats(tasks = performanceTasks) {
       confirmed: s.confirmed,
       revenue: s.revenue,
       customers: s.customers.size,
+      assignedLeads: s.assignedLeads,
+      leadsHandled: s.workedLeadIds.size,
+      activityCount: s.activityCount,
+      activityPoints: s.activityPoints,
+      manualActivities: s.manualActivities,
+      systemInitiatedActivities: s.systemInitiatedActivities,
+      callsAttempted: s.callsAttempted,
+      callsConnected: s.callsConnected,
+      whatsappConversations: s.whatsappConversations,
+      whatsappInitiated: s.whatsappInitiated,
+      qualified: s.qualifiedLeadIds.size,
+      quoted: s.quotedLeadIds.size,
+      won: s.wonLeadIds.size,
+      lost: s.lostLeadIds.size,
+      overdue: s.overdue,
+      dailyLeads: s.dailyLeads,
+      dailySales: s.dailySales,
       tasksCompleted: s.tasksCompleted,
       trackedTasks: s.trackedTasks,
       averageTaskSeconds: s.trackedTasks ? s.trackedTaskSeconds / s.trackedTasks : 0
     });
   }
 
-  const maxValues = {
-    packages: Math.max(0, ...result.map(s => s.packages)),
-    soldPackages: Math.max(0, ...result.map(s => s.confirmed)),
-    revenue: Math.max(0, ...result.map(s => s.revenue)),
-    tasks: Math.max(0, ...result.map(s => s.tasksCompleted))
+  const scoreMetrics = {
+    uniqueLeadsWorked: s => s.leadsHandled,
+    activityPoints: s => s.activityPoints,
+    qualifiedLeads: s => s.qualified,
+    quotations: s => s.quoted,
+    wonLeads: s => s.won,
+    reportedLeads: s => s.dailyLeads
   };
-  const fastestAverage = Math.min(
-    ...result.filter(s => s.averageTaskSeconds > 0).map(s => s.averageTaskSeconds),
-    Infinity
-  );
+  const maxValues = Object.fromEntries(Object.entries(scoreMetrics).map(([key, getValue]) => [
+    key,
+    Math.max(0, ...result.map(getValue))
+  ]));
 
   result.forEach(s => {
-    s.efficiencyScore = s.averageTaskSeconds > 0 && Number.isFinite(fastestAverage)
-      ? fastestAverage / s.averageTaskSeconds * 100
-      : 0;
-    const metrics = {
-      packages: s.packages,
-      soldPackages: s.confirmed,
-      revenue: s.revenue,
-      tasks: s.tasksCompleted,
-      efficiency: s.efficiencyScore
-    };
+    s.scoreBreakdown = {};
     s.combinedScore = Object.keys(PERF_WEIGHTS).reduce((score, key) => {
-      const normalized = key === 'efficiency'
-        ? metrics[key]
-        : (maxValues[key] ? metrics[key] / maxValues[key] * 100 : 0);
-      return score + normalized * PERF_WEIGHTS[key] / 100;
+      const metricValue = scoreMetrics[key](s);
+      const normalized = maxValues[key] ? metricValue / maxValues[key] * 100 : 0;
+      s.scoreBreakdown[key] = normalized * PERF_WEIGHTS[key] / 100;
+      return score + s.scoreBreakdown[key];
     }, 0);
   });
 
@@ -189,7 +305,7 @@ async function renderPerformance() {
     await loadPerformanceTasks();
   } catch (e) {
     toast('Could not load task performance data: ' + e.message, 'error');
-    return;
+    performanceTasks = [];
   }
 
   const stats = buildPerformanceStats();
@@ -198,7 +314,7 @@ async function renderPerformance() {
   /* ============ Top Performer Card ============ */
   const topCard = document.getElementById('topPerformerCard');
   if (topCard) {
-    if (top && (top.packages > 0 || top.confirmed > 0 || top.tasksCompleted > 0)) {
+    if (top && top.combinedScore > 0) {
       const avatarHtml = top.photo
         ? `<img src="${top.photo}" style="width:100%;height:100%;object-fit:cover;border-radius:50%">`
         : `🥇`;
@@ -213,15 +329,18 @@ async function renderPerformance() {
               <div class="top-performer-stats">
                 <span>📦 <b>${top.packages}</b> packages</span>
                 <span>🛒 <b>${top.confirmed}</b> sold · ${fmt(top.revenue)}</span>
-                <span>✅ <b>${top.tasksCompleted}</b> tasks · ⏱ ${formatPerformanceDuration(top.averageTaskSeconds)} avg</span>
+                <span>🎯 <b>${top.leadsHandled}</b> unique leads worked · 📝 <b>${top.activityCount}</b> activities</span>
+                <span>📞 <b>${top.callsAttempted}</b> calls (${top.callsConnected} connected) · 💬 <b>${top.whatsappConversations}</b> logged WhatsApp · <b>${top.whatsappInitiated}</b> initiated</span>
+                <span>🔥 <b>${top.qualified}</b> qualified · 📄 <b>${top.quoted}</b> quotations · 📅 <b>${top.dailyLeads}</b> reported leads</span>
+                <span>🧾 <b>${top.manualActivities}</b> manual · ⚙️ <b>${top.systemInitiatedActivities}</b> system initiated</span>
               </div>
               <div class="top-performer-score">
-                ⭐ Score: ${top.combinedScore.toFixed(1)} / 100
+                ⭐ CRM work score: ${top.combinedScore.toFixed(1)} / 100
               </div>
             </div>
             <div class="top-performer-bonus">
-              <div class="lbl">💰 Sales Bonus (2%)</div>
-              <div class="val">${fmt(Math.round(top.revenue * 0.02))}</div>
+              <div class="lbl">🎯 CRM Work Points</div>
+              <div class="val">${(top.activityPoints || 0).toFixed(1)}</div>
             </div>
           </div>
         </div>
@@ -238,7 +357,7 @@ async function renderPerformance() {
   const ptb = document.getElementById('perfTableBody');
   if (ptb) {
     if (!stats.length) {
-      ptb.innerHTML = '<tr><td colspan="9" style="text-align:center;padding:32px;color:var(--text-3)">No data</td></tr>';
+      ptb.innerHTML = '<tr><td colspan="19" style="text-align:center;padding:32px;color:var(--text-3)">No team performance data yet</td></tr>';
     } else {
       ptb.innerHTML = stats.map((d, i) => {
         const rc = i === 0 ? 'r1' : i === 1 ? 'r2' : i === 2 ? 'r3' : 'rn';
@@ -259,6 +378,16 @@ async function renderPerformance() {
             </div>
           </div></td>
           <td><span class="pill ${isMe ? 'confirmed' : 'quoted'}">${esc(d.role)}</span></td>
+          <td><b>${d.dailyLeads || 0}</b></td>
+          <td>${d.assignedLeads || 0}</td>
+          <td>${d.leadsHandled || 0}</td>
+          <td>${d.activityCount || 0}<small style="display:block;color:var(--text-3)">${(d.activityPoints || 0).toFixed(1)} work pts</small></td>
+          <td>${d.callsAttempted || 0}<small style="display:block;color:var(--text-3)">${d.callsConnected || 0} connected</small></td>
+          <td>${d.whatsappConversations || 0}<small style="display:block;color:var(--text-3)">${d.whatsappInitiated || 0} initiated</small></td>
+          <td>${d.qualified || 0}</td>
+          <td>${d.quoted || 0}</td>
+          <td><b style="color:var(--green)">${d.won || 0}</b> / <span style="color:var(--red)">${d.lost || 0}</span></td>
+          <td><b style="color:${(d.overdue || 0) ? 'var(--red)' : 'var(--green)'}">${d.overdue || 0}</b></td>
           <td><b>${d.packages}</b></td>
           <td>${d.confirmed}</td>
           <td style="color:var(--green);font-weight:800">${fmt(d.revenue)}</td>

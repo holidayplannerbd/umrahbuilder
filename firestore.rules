@@ -133,6 +133,10 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    match /dailyLeadEntries/{id} {
+      allow read, write: if isAdmin();
+    }
+
     match /tasks/{id} {
       allow read: if isAdmin()
         || (isAccountant() && assignedToCurrentUser(resource.data));

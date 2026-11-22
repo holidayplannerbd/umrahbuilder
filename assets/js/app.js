@@ -23,11 +23,26 @@ async function init() {
       } catch (e) {}
     }
 
-    const getForAdmin = async (storeName) => role === 'admin' ? dbGetAll(storeName) : [];
-    const getForAdminAndAccountant = async (storeName) =>
-      role === 'admin' || role === 'accountant' ? dbGetAll(storeName) : [];
+    const getForAdmin = async (storeName) => {
+      if (role !== 'admin') return [];
+      try {
+        return await dbGetAll(storeName);
+      } catch (e) {
+        console.warn(`Could not load ${storeName}:`, e);
+        return [];
+      }
+    };
+    const getForAdminAndAccountant = async (storeName) => {
+      if (role !== 'admin' && role !== 'accountant') return [];
+      try {
+        return await dbGetAll(storeName);
+      } catch (e) {
+        console.warn(`Could not load ${storeName}:`, e);
+        return [];
+      }
+    };
 
-    const [mk, md, f, t, v, z, sv, p, c, vend, pay, fu] = await Promise.all([
+    const [mk, md, f, t, v, z, sv, p, c, vend, pay, fu, dle] = await Promise.all([
       getForAdmin(STORES.makkahHotels),
       getForAdmin(STORES.madinahHotels),
       getForAdmin(STORES.flights),
@@ -39,13 +54,14 @@ async function init() {
       getForAdminAndAccountant(STORES.customers),
       getForAdminAndAccountant(STORES.vendors),
       getForAdminAndAccountant(STORES.payments),
-      getForAdmin(STORES.followups)
+      getForAdmin(STORES.followups),
+      getForAdmin(STORES.dailyLeadEntries)
     ]);
 
     STORE.makkahHotels = mk; STORE.madinahHotels = md; STORE.flights = f;
     STORE.transports = t; STORE.visas = v; STORE.ziyarah = z; STORE.services = sv;
     STORE.packages = p; STORE.customers = c; STORE.vendors = vend;
-    STORE.payments = pay; STORE.followups = fu;
+    STORE.payments = pay; STORE.followups = fu; STORE.dailyLeadEntries = dle;
 
     if (typeof loadChatState === 'function') loadChatState();
     await Promise.all([

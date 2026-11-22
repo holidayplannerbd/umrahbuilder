@@ -16,7 +16,8 @@ const STORE = {
   customers: [],
   vendors: [],
   payments: [],
-  followups: []
+  followups: [],
+  dailyLeadEntries: []
 };
 
 /* ==================== BUILDER STATE ==================== */
@@ -69,6 +70,10 @@ let followFilterDateRange = 'all';
 let followSearchQuery = '';
 let followBulkSelected = new Set();
 let currentFollowupActivityId = null;
+let followFilterDateFrom = '';
+let followFilterDateTo = '';
+let followFilterService = 'all';
+let followFilterCampaign = 'all';
 
 /* ⭐ Team Members (dynamic — userProfiles theke load hobe) */
 let TEAM_MEMBERS = [
@@ -80,10 +85,13 @@ let TEAM_MEMBERS = [
 const LEAD_STATUSES = {
   new: { label: 'New Lead', icon: '🆕', color: '#3b82f6', bg: '#eff6ff' },
   contacted: { label: 'Contacted', icon: '📞', color: '#8b5cf6', bg: '#f5f3ff' },
-  interested: { label: 'Interested', icon: '⭐', color: '#f59e0b', bg: '#fffbeb' },
+  qualified: { label: 'Qualified', icon: '🎯', color: '#f97316', bg: '#fff7ed' },
+  quoted: { label: 'Quotation Sent', icon: '📄', color: '#eab308', bg: '#fefce8' },
   negotiating: { label: 'Negotiating', icon: '🤝', color: '#ec4899', bg: '#fdf2f8' },
+  payment_pending: { label: 'Payment Pending', icon: '💳', color: '#6366f1', bg: '#eef2ff' },
   won: { label: 'Won', icon: '✅', color: '#22c55e', bg: '#f0fdf4' },
-  lost: { label: 'Lost', icon: '❌', color: '#ef4444', bg: '#fef2f2' }
+  lost: { label: 'Lost', icon: '❌', color: '#ef4444', bg: '#fef2f2' },
+  hold: { label: 'On Hold', icon: '⏸️', color: '#64748b', bg: '#f1f5f9' }
 };
 
 /* ⭐ Lead Sources */

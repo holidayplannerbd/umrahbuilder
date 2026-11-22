@@ -6,6 +6,40 @@
 let followViewMode = 'kanban';       // 'kanban' | 'list'
 let followKanbanSortable = null;
 
+function normalizeLeadStatus(status) {
+  if (status === 'interested') return 'qualified';
+  if (status === 'quoted') return 'quoted';
+  if (status === 'payment_pending') return 'payment_pending';
+  return LEAD_STATUSES[status] ? status : 'new';
+}
+
+function isLeadOpen(f) {
+  return !f.completed && !['won', 'lost', 'hold'].includes(normalizeLeadStatus(f.status));
+}
+
+function getLeadActivity(f) {
+  return (f.activities || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0] || null;
+}
+
+function isFollowupOverdue(f) {
+  const deadline = f.nextDate || f.date;
+  return isLeadOpen(f) && deadline && deadline < today();
+}
+
+function hasEligibleLeadOwner(f) {
+  return TEAM_MEMBERS.some(member => String(member.id) === String(f.assignedTo || ''));
+}
+
+function autoAssignLead() {
+  if (!TEAM_MEMBERS.length) return '';
+  const counts = TEAM_MEMBERS.map(m => ({
+    ...m,
+    count: STORE.followups.filter(f => isLeadOpen(f) && String(f.assignedTo || '') === String(m.id)).length
+  }));
+  counts.sort((a, b) => a.count - b.count);
+  return counts[0].id || '';
+}
+
 /* ==================== LOAD TEAM MEMBERS ==================== */
 async function loadTeamMembers() {
   try {
@@ -13,7 +47,7 @@ async function loadTeamMembers() {
       const profiles = await dbGetAllUserProfiles();
       const list = [];
       Object.values(profiles || {}).forEach(p => {
-        if (p.uid) {
+        if (p.uid && String(p.role || '').toLowerCase() !== 'accountant') {
           list.push({
             id: p.uid,
             name: p.name || p.email?.split('@')[0] || 'User',
@@ -22,7 +56,10 @@ async function loadTeamMembers() {
           });
         }
       });
-      if (list.length) TEAM_MEMBERS = list;
+      if (list.length) {
+        TEAM_MEMBERS = list;
+        if ($('page-followups')?.classList.contains('act')) renderFollowups();
+      }
     }
   } catch (e) {
     console.warn('loadTeamMembers failed:', e);
@@ -31,9 +68,14 @@ async function loadTeamMembers() {
 
 /* ==================== SWITCH TAB ==================== */
 function switchFollowTab(tab) {
+  if (!isAdmin()) {
+    toast('Follow-ups is available to Owner/Admin only', 'error');
+    return;
+  }
   currentFollowTab = tab;
   const pkgTab = $('followTabPackage');
   const leadTab = $('followTabLead');
+  const dailyTab = $('followTabDaily');
 
   if (pkgTab) {
     pkgTab.classList.toggle('btn-secondary', tab === 'package');
@@ -43,23 +85,40 @@ function switchFollowTab(tab) {
     leadTab.classList.toggle('btn-secondary', tab === 'lead');
     leadTab.classList.toggle('btn-ghost', tab !== 'lead');
   }
+  if (dailyTab) {
+    dailyTab.classList.toggle('btn-secondary', tab === 'daily');
+    dailyTab.classList.toggle('btn-ghost', tab !== 'daily');
+  }
 
   /* Show/hide kanban vs package list */
   const kanban = $('fkKanban');
   const list = $('fkList');
   const filters = $('fkFilters');
+  const summary = $('fkControlSummary');
+  const daily = $('fkDaily');
 
   if (tab === 'package') {
     if (kanban) kanban.style.display = 'none';
+    if (daily) daily.style.display = 'none';
+    if (summary) summary.style.display = 'none';
     if (list) {
       list.style.display = 'block';
       list.innerHTML = '<div style="padding:20px;color:var(--text-3);text-align:center">Loading packages...</div>';
     }
     if (filters) filters.style.display = 'none';
     renderPackageFollowTab();
+  } else if (tab === 'daily') {
+    if (kanban) kanban.style.display = 'none';
+    if (list) list.style.display = 'none';
+    if (daily) daily.style.display = 'block';
+    if (filters) filters.style.display = 'none';
+    if (summary) summary.style.display = 'none';
+    renderDailyLeadEntries();
   } else {
     if (kanban) kanban.style.display = followViewMode === 'kanban' ? 'flex' : 'none';
     if (list) list.style.display = followViewMode === 'list' ? 'block' : 'none';
+    if (daily) daily.style.display = 'none';
+    if (summary) summary.style.display = 'grid';
     if (filters) filters.style.display = 'flex';
     renderFollowups();
   }
@@ -80,12 +139,295 @@ function switchFollowView(mode) {
   renderFollowups();
 }
 
+const DAILY_SOURCE_LABELS = {
+  messenger: 'Facebook Messenger',
+  whatsapp: 'WhatsApp',
+  instagram: 'Instagram',
+  website: 'Website',
+  referral: 'Referral',
+  cold_call: 'Cold Call',
+  walkin: 'Walk-in',
+  other: 'Other'
+};
+
+function openDailyLeadEntry(editId = null) {
+  if (!isAdmin()) { toast('Only Owner/Admin can manage daily leads', 'error'); return; }
+  const employee = $('dailyLeadEmployee');
+  if (employee) {
+    employee.innerHTML = '<option value="">-- Select Employee --</option>' +
+      TEAM_MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  }
+  if (editId) {
+    const entry = (STORE.dailyLeadEntries || []).find(x => String(x.id) === String(editId));
+    if (!entry) return;
+    $('dailyLeadTitle').textContent = '✏️ Edit Daily Lead Entry';
+    $('dailyLeadEditId').value = entry.id;
+    $('dailyLeadDate').value = entry.date || '';
+    $('dailyLeadEmployee').value = entry.employeeId || '';
+    $('dailyLeadSource').value = entry.source || '';
+    $('dailyLeadCampaign').value = entry.campaign || '';
+    $('dailyMessenger').value = entry.messenger || 0;
+    $('dailyWhatsapp').value = entry.whatsapp || 0;
+    $('dailyJunk').value = entry.junk || 0;
+    $('dailyReply').value = entry.reply || 0;
+    $('dailyEngage').value = entry.engage || 0;
+    $('dailyPipeline').value = entry.salesPipeline || 0;
+    $('dailySales').value = entry.sales || 0;
+    $('dailyGroup').value = entry.group || 0;
+    $('dailyLeadNote').value = entry.note || '';
+  } else {
+    $('dailyLeadTitle').textContent = '📅 Daily Lead Entry';
+    $('dailyLeadEditId').value = '';
+    $('dailyLeadDate').value = today();
+    $('dailyLeadEmployee').value = '';
+    $('dailyLeadSource').value = '';
+    $('dailyLeadCampaign').value = '';
+    ['dailyMessenger','dailyWhatsapp','dailyJunk','dailyReply','dailyEngage','dailyPipeline','dailySales','dailyGroup'].forEach(id => setVal(id, '0'));
+    $('dailyLeadNote').value = '';
+  }
+  clearAllErrors();
+  openModal('dailyLeadModal');
+}
+
+async function saveDailyLeadEntry() {
+  if (!isAdmin()) { toast('Only Owner/Admin can save daily leads', 'error'); return; }
+  const date = strVal('dailyLeadDate');
+  const employeeId = strVal('dailyLeadEmployee');
+  const source = strVal('dailyLeadSource');
+  let err = false;
+  if (!date) { setError('dailyLeadDate', 'Date required'); err = true; }
+  if (!employeeId) { setError('dailyLeadEmployee', 'Employee required'); err = true; }
+  if (!source) { setError('dailyLeadSource', 'Source required'); err = true; }
+  if (err) return;
+
+  const editId = strVal('dailyLeadEditId');
+  const number = id => Math.max(0, parseInt(strVal(id)) || 0);
+  const data = {
+    id: editId || ('dle_' + Date.now()),
+    date,
+    employeeId,
+    source,
+    campaign: strVal('dailyLeadCampaign'),
+    messenger: number('dailyMessenger'),
+    whatsapp: number('dailyWhatsapp'),
+    junk: number('dailyJunk'),
+    reply: number('dailyReply'),
+    engage: number('dailyEngage'),
+    salesPipeline: number('dailyPipeline'),
+    sales: number('dailySales'),
+    group: number('dailyGroup'),
+    note: strVal('dailyLeadNote'),
+    createdBy: window.firebaseAuth?.currentUser?.uid || null,
+    createdAt: editId ? ((STORE.dailyLeadEntries || []).find(x => String(x.id) === String(editId))?.createdAt || Date.now()) : Date.now(),
+    updatedAt: Date.now()
+  };
+
+  showLoading('Saving daily entry...');
+  try {
+    await dbSave(STORES.dailyLeadEntries, data);
+    STORE.dailyLeadEntries = await dbGetAll(STORES.dailyLeadEntries);
+    hideLoading();
+    closeModal('dailyLeadModal');
+    renderDailyLeadEntries();
+    toast(editId ? '✅ Daily entry updated' : '✅ Daily entry saved');
+  } catch (e) {
+    hideLoading();
+    toast('Save failed: ' + e.message, 'error');
+  }
+}
+
+async function deleteDailyLeadEntry(id) {
+  if (!isAdmin()) { toast('Only Owner/Admin can delete entries', 'error'); return; }
+  if (!confirm('Delete this daily lead entry?')) return;
+  try {
+    await dbDelete(STORES.dailyLeadEntries, id);
+    STORE.dailyLeadEntries = await dbGetAll(STORES.dailyLeadEntries);
+    renderDailyLeadEntries();
+    toast('Daily entry deleted', 'warning');
+  } catch (e) {
+    toast('Delete failed: ' + e.message, 'error');
+  }
+}
+
+async function refreshDailyLeadEntries() {
+  showLoading('Refreshing daily entries...');
+  try {
+    if (typeof collectionCache !== 'undefined') collectionCache.delete(STORES.dailyLeadEntries);
+    STORE.dailyLeadEntries = await dbGetAll(STORES.dailyLeadEntries);
+    renderDailyLeadEntries();
+    hideLoading();
+    toast('✅ Daily entries refreshed');
+  } catch (e) {
+    hideLoading();
+    const permissionDenied = e.code === 'permission-denied' ||
+      /missing or insufficient permissions/i.test(e.message || '');
+    toast(permissionDenied
+      ? 'Daily entries permission denied. Deploy Firestore rules for project umrah-package-builder, then reload.'
+      : 'Refresh failed: ' + e.message, 'error');
+  }
+}
+
+function renderDailyLeadEntries() {
+  const el = $('fkDaily');
+  if (!el) return;
+  const entries = (STORE.dailyLeadEntries || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.createdAt || 0) - (a.createdAt || 0));
+  const totals = entries.reduce((s, e) => {
+    ['messenger','whatsapp','junk','reply','engage','salesPipeline','sales','group'].forEach(k => s[k] += Number(e[k] || 0));
+    return s;
+  }, { messenger:0, whatsapp:0, junk:0, reply:0, engage:0, salesPipeline:0, sales:0, group:0 });
+
+  el.innerHTML = `
+    <div class="fk-daily-toolbar">
+      <div>
+        <h3>Daily CRM Lead Entry</h3>
+        <p>Source-wise incoming leads and daily sales activity</p>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-secondary btn-sm" onclick="refreshDailyLeadEntries()">↻ Refresh</button>
+        <button class="btn btn-primary btn-sm" onclick="openDailyLeadEntry()">➕ Add Daily Entry</button>
+      </div>
+    </div>
+    <div class="fk-daily-summary">
+      ${[
+        ['Messenger', totals.messenger, '#3b82f6'],
+        ['WhatsApp', totals.whatsapp, '#22c55e'],
+        ['Junk', totals.junk, '#64748b'],
+        ['Reply', totals.reply, '#8b5cf6'],
+        ['Engaged', totals.engage, '#f97316'],
+        ['Pipeline', totals.salesPipeline, '#eab308'],
+        ['Sales', totals.sales, '#16a34a'],
+        ['Groups', totals.group, '#ec4899']
+      ].map(([label, value, color]) => `<div class="fk-daily-kpi" style="--daily-color:${color}"><b>${value}</b><span>${label}</span></div>`).join('')}
+    </div>
+    <div class="fk-daily-table-wrap">
+      <table class="fk-daily-table">
+        <thead><tr><th>Date</th><th>Employee</th><th>Source</th><th>Messenger</th><th>WhatsApp</th><th>Junk</th><th>Reply</th><th>Engage</th><th>Pipeline</th><th>Sales</th><th>Group</th><th>Actions</th></tr></thead>
+        <tbody>${entries.length ? entries.map(e => `
+          <tr>
+            <td>${esc(e.date || '—')}</td>
+            <td><b>${esc(getAssignedName(e.employeeId))}</b></td>
+            <td><span class="fk-source-chip">${esc(DAILY_SOURCE_LABELS[e.source] || e.source || '—')}</span></td>
+            <td>${Number(e.messenger || 0)}</td><td>${Number(e.whatsapp || 0)}</td><td>${Number(e.junk || 0)}</td>
+            <td>${Number(e.reply || 0)}</td><td>${Number(e.engage || 0)}</td><td>${Number(e.salesPipeline || 0)}</td>
+            <td><b style="color:var(--green)">${Number(e.sales || 0)}</b></td><td>${Number(e.group || 0)}</td>
+            <td><button class="fk-mini-btn blue" onclick="openDailyLeadEntry('${esc(String(e.id))}')">✏️</button><button class="fk-mini-btn danger" onclick="deleteDailyLeadEntry('${esc(String(e.id))}')">🗑️</button></td>
+          </tr>`).join('') : '<tr><td colspan="12" class="fk-daily-empty">No daily entries yet</td></tr>'}</tbody>
+      </table>
+    </div>`;
+}
+
+function openLeadReport() {
+  if (!isAdmin()) { toast('Owner/Admin report access only', 'error'); return; }
+  const employeeOptions = '<option value="all">All Employees</option>' +
+    TEAM_MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  const sourceOptions = '<option value="all">All Sources</option>' +
+    Object.entries(DAILY_SOURCE_LABELS).map(([key, label]) => `<option value="${key}">${esc(label)}</option>`).join('');
+  const html = `
+    <div class="modal-bg act" id="leadReportModal" style="z-index:10000">
+      <div class="modal" style="max-width:1100px">
+        <div class="modal-head"><h2>📊 Daily CRM & Sales Report</h2><button class="close-btn" onclick="this.closest('.modal-bg').remove()">✕</button></div>
+        <div class="modal-body">
+          <div class="fk-report-filterbar">
+            <input type="date" id="leadReportFrom" class="fk-filter-select" title="From date">
+            <input type="date" id="leadReportTo" class="fk-filter-select" title="To date">
+            <select id="leadReportEmployee" class="fk-filter-select">${employeeOptions}</select>
+            <select id="leadReportSource" class="fk-filter-select">${sourceOptions}</select>
+            <button class="btn btn-primary btn-sm" onclick="renderLeadReport()">🔍 Generate</button>
+            <button class="btn btn-secondary btn-sm" onclick="exportLeadReportCsv()">⬇️ Export CSV</button>
+          </div>
+          <div id="leadReportContent"></div>
+        </div>
+        <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="this.closest('.modal-bg').remove()">Close</button></div></div>
+      </div>
+    </div>`;
+  document.getElementById('modalsContainer').insertAdjacentHTML('beforeend', html);
+  renderLeadReport();
+}
+
+function getFilteredDailyLeadReportEntries() {
+  let entries = (STORE.dailyLeadEntries || []).slice();
+  const from = $('leadReportFrom')?.value || '';
+  const to = $('leadReportTo')?.value || '';
+  const employee = $('leadReportEmployee')?.value || 'all';
+  const source = $('leadReportSource')?.value || 'all';
+  if (from) entries = entries.filter(e => (e.date || '') >= from);
+  if (to) entries = entries.filter(e => (e.date || '') <= to);
+  if (employee !== 'all') entries = entries.filter(e => String(e.employeeId) === String(employee));
+  if (source !== 'all') entries = entries.filter(e => e.source === source);
+  return entries;
+}
+
+function renderLeadReport() {
+  const el = $('leadReportContent');
+  if (!el) return;
+  const entries = getFilteredDailyLeadReportEntries();
+  const totals = entries.reduce((s, e) => {
+    s.messenger += Number(e.messenger || 0); s.whatsapp += Number(e.whatsapp || 0);
+    s.junk += Number(e.junk || 0); s.reply += Number(e.reply || 0); s.engage += Number(e.engage || 0);
+    s.pipeline += Number(e.salesPipeline || 0); s.sales += Number(e.sales || 0); s.group += Number(e.group || 0);
+    return s;
+  }, { messenger:0, whatsapp:0, junk:0, reply:0, engage:0, pipeline:0, sales:0, group:0 });
+
+  const staffMap = {};
+  entries.forEach(e => {
+    const name = getAssignedName(e.employeeId);
+    if (!staffMap[name]) staffMap[name] = { name, entries:0, leads:0, reply:0, engage:0, pipeline:0, sales:0 };
+    staffMap[name].entries++;
+    staffMap[name].leads += Number(e.messenger || 0) + Number(e.whatsapp || 0);
+    staffMap[name].reply += Number(e.reply || 0);
+    staffMap[name].engage += Number(e.engage || 0);
+    staffMap[name].pipeline += Number(e.salesPipeline || 0);
+    staffMap[name].sales += Number(e.sales || 0);
+  });
+  const staffRows = Object.values(staffMap).sort((a, b) => b.sales - a.sales);
+
+  el.innerHTML = `
+    <div class="fk-report-kpis">
+      ${[['Incoming', totals.messenger + totals.whatsapp, 'var(--primary)'], ['Messenger', totals.messenger, '#3b82f6'], ['WhatsApp', totals.whatsapp, '#22c55e'], ['Replies', totals.reply, '#8b5cf6'], ['Engaged', totals.engage, '#f97316'], ['Pipeline', totals.pipeline, '#eab308'], ['Sales Won', totals.sales, '#16a34a']].map(([label, value, color]) => `<div class="fk-report-kpi" style="--report-color:${color}"><b>${value}</b><span>${label}</span></div>`).join('')}
+    </div>
+    <div class="fk-report-grid">
+      <section><h3>Employee Performance</h3><div class="fk-report-table-wrap"><table><thead><tr><th>Employee</th><th>Days</th><th>Leads</th><th>Replies</th><th>Engaged</th><th>Pipeline</th><th>Sales</th></tr></thead><tbody>${staffRows.length ? staffRows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.entries}</td><td>${r.leads}</td><td>${r.reply}</td><td>${r.engage}</td><td>${r.pipeline}</td><td><b style="color:var(--green)">${r.sales}</b></td></tr>`).join('') : '<tr><td colspan="7">No report data</td></tr>'}</tbody></table></div></section>
+      <section><h3>Source Breakdown</h3><div class="fk-source-report">${Object.entries(DAILY_SOURCE_LABELS).map(([key, label]) => {
+        const sourceEntries = entries.filter(e => e.source === key);
+        const leadCount = sourceEntries.reduce((n,e) => n + Number(e.messenger||0) + Number(e.whatsapp||0), 0);
+        const sales = sourceEntries.reduce((n,e) => n + Number(e.sales||0), 0);
+        return `<div><span>${esc(label)}</span><b>${leadCount} leads · ${sales} sales</b></div>`;
+      }).join('')}</div></section>
+    </div>`;
+}
+
+function exportLeadReportCsv() {
+  const entries = getFilteredDailyLeadReportEntries();
+  const headers = ['Date','Employee','Source','Campaign','Messenger','WhatsApp','Junk','Reply','Engage','Sales Pipeline','Sales','Groups','Note'];
+  const rows = entries.map(e => [
+    e.date || '', getAssignedName(e.employeeId), DAILY_SOURCE_LABELS[e.source] || e.source || '', e.campaign || '',
+    e.messenger || 0, e.whatsapp || 0, e.junk || 0, e.reply || 0, e.engage || 0,
+    e.salesPipeline || 0, e.sales || 0, e.group || 0, e.note || ''
+  ]);
+  const csv = [headers, ...rows].map(row => row.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',')).join('\n');
+  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'daily-crm-report-' + today() + '.csv';
+  a.click();
+  URL.revokeObjectURL(url);
+  toast('📥 Report exported');
+}
+
 /* ==================== OPEN FOLLOW SETUP ==================== */
 function openFollowSetup(editId = null, presetStatus = null) {
   const teamSelect = $('followAssigned');
   if (teamSelect) {
     teamSelect.innerHTML = '<option value="">-- Unassigned --</option>' +
       TEAM_MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+  }
+
+  const statusSelect = $('followStatus');
+  if (statusSelect) {
+    statusSelect.innerHTML = Object.entries(LEAD_STATUSES).map(([key, cfg]) =>
+      `<option value="${key}">${cfg.icon} ${cfg.label}</option>`
+    ).join('');
   }
 
   const sourceSelect = $('followSource');
@@ -112,11 +454,16 @@ function openFollowSetup(editId = null, presetStatus = null) {
       $('followDate').value = f.date || '';
       $('followNextDate').value = f.nextDate || '';
       $('followTime').value = f.time || '';
-      $('followPriority').value = f.priority || 'medium';
-      $('followStatus').value = f.status || 'new';
+      $('followPriority').value = ({ high: 'hot', medium: 'warm', low: 'cold' }[f.priority] || f.priority || 'warm');
+      $('followStatus').value = normalizeLeadStatus(f.status);
       $('followSubject').value = f.subject || '';
       $('followNotes').value = f.notes || '';
       $('followEstValue').value = f.estimatedValue || '';
+      $('followService').value = f.serviceInterest || '';
+      $('followPackageInterest').value = f.packageInterest || '';
+      $('followCampaign').value = f.campaign || '';
+      $('followNextAction').value = f.nextAction || '';
+      $('followRequirements').value = f.travelRequirements || '';
 
       if ($('followAssigned')) $('followAssigned').value = f.assignedTo || '';
       if ($('followSource')) $('followSource').value = f.source || '';
@@ -127,11 +474,13 @@ function openFollowSetup(editId = null, presetStatus = null) {
     $('followModalTitle').textContent = '🔔 Add Follow-up';
     $('followEditId').value = '';
     ['followName', 'followPhone', 'followEmail', 'followSubject', 'followNotes', 'followTime',
-     'followNextDate', 'followEstValue', 'followTags'].forEach(id => setVal(id, ''));
+     'followNextDate', 'followEstValue', 'followTags', 'followPackageInterest', 'followCampaign',
+     'followNextAction', 'followRequirements'].forEach(id => setVal(id, ''));
     setVal('followType', 'lead');
     setVal('followDate', today());
-    setVal('followPriority', 'medium');
+    setVal('followPriority', 'warm');
     setVal('followStatus', presetStatus || 'new');
+    setVal('followService', '');
     if ($('followAssigned')) $('followAssigned').value = '';
     if ($('followSource')) $('followSource').value = '';
     if ($('followLostReason')) $('followLostReason').value = '';
@@ -147,12 +496,24 @@ async function saveFollowSetup() {
   const phone = strVal('followPhone');
   const date = strVal('followDate');
   const editId = strVal('followEditId');
+  const status = normalizeLeadStatus(strVal('followStatus', 'new'));
+  const openLead = !['won', 'lost', 'hold'].includes(status);
+  const nextDate = strVal('followNextDate');
+  const nextTime = strVal('followTime');
+  const nextAction = strVal('followNextAction');
+  let assignedTo = strVal('followAssigned');
 
   let err = false;
   if (!name) { setError('followName', 'Name required'); err = true; }
   if (!phone) { setError('followPhone', 'Phone required'); err = true; }
   if (!date) { setError('followDate', 'Date required'); err = true; }
+  if (openLead && !nextDate) { setError('followNextDate', 'Next deadline required'); err = true; }
+  if (openLead && !nextTime) { setError('followTime', 'Next action time required'); err = true; }
+  if (openLead && !nextAction) { setError('followNextAction', 'Next action required'); err = true; }
+  if (status === 'lost' && !strVal('followLostReason')) { setError('followLostReason', 'Lost reason required'); err = true; }
   if (err) { toast('Fill required fields', 'error'); return; }
+
+  if (openLead && !assignedTo) assignedTo = autoAssignLead();
 
   if (!editId) {
     const dup = STORE.followups.find(f =>
@@ -168,7 +529,26 @@ async function saveFollowSetup() {
   showLoading('Saving...');
   try {
     const existing = editId ? STORE.followups.find(x => x.id === parseInt(editId)) : null;
-    const status = strVal('followStatus', 'new');
+    const old = existing || null;
+    const ownershipChanged = old && String(old.assignedTo || '') !== String(assignedTo || '');
+    const statusChanged = old && normalizeLeadStatus(old.status) !== status;
+    const audit = (old?.auditTrail || []).slice();
+    if (ownershipChanged) audit.push({
+      id: 'audit_' + Date.now(),
+      type: 'ownership',
+      from: old.assignedTo || '',
+      to: assignedTo,
+      by: window.firebaseAuth?.currentUser?.uid || null,
+      createdAt: Date.now()
+    });
+    if (statusChanged) audit.push({
+      id: 'audit_status_' + Date.now(),
+      type: 'status',
+      from: normalizeLeadStatus(old.status),
+      to: status,
+      by: window.firebaseAuth?.currentUser?.uid || null,
+      createdAt: Date.now()
+    });
 
     const data = {
       id: editId ? parseInt(editId) : Date.now(),
@@ -177,19 +557,25 @@ async function saveFollowSetup() {
       phone,
       email: strVal('followEmail'),
       date,
-      nextDate: strVal('followNextDate'),
-      time: strVal('followTime'),
-      priority: strVal('followPriority', 'medium'),
+      nextDate,
+      time: nextTime,
+      priority: strVal('followPriority', 'warm'),
       status,
-      assignedTo: strVal('followAssigned'),
+      assignedTo,
       source: strVal('followSource'),
+      serviceInterest: strVal('followService'),
+      packageInterest: strVal('followPackageInterest'),
+      campaign: strVal('followCampaign'),
+      travelRequirements: strVal('followRequirements'),
+      nextAction,
       estimatedValue: parseFloat(strVal('followEstValue')) || 0,
       tags: strVal('followTags').split(',').map(s => s.trim()).filter(Boolean),
       lostReason: status === 'lost' ? strVal('followLostReason') : '',
       subject: strVal('followSubject'),
       notes: strVal('followNotes'),
-      completed: status === 'won' || status === 'lost' || existing?.completed || false,
-      activities: existing?.activities || [],
+      completed: ['won', 'lost', 'hold'].includes(status),
+      activities: old?.activities || [],
+      auditTrail: audit,
       createdAt: existing?.createdAt || Date.now(),
       updatedAt: Date.now(),
       createdBy: existing?.createdBy || window.firebaseAuth?.currentUser?.uid || null
@@ -222,6 +608,8 @@ async function saveFollowSetup() {
 function getAssignedName(uid) {
   if (!uid) return 'Unassigned';
   const m = TEAM_MEMBERS.find(x => String(x.id) === String(uid));
+  const profile = window.__userProfiles?.[uid];
+  if (String(profile?.role || '').toLowerCase() === 'accountant') return 'Unassigned';
   return m?.name || 'Unknown';
 }
 
@@ -250,15 +638,118 @@ function deleteFollowup(id) {
 async function updateFollowStatus(id, newStatus) {
   const f = STORE.followups.find(x => x.id === id);
   if (!f) return;
+  if (newStatus === 'lost' && !f.lostReason) {
+    const reason = prompt('Lost reason is mandatory. Enter the reason:');
+    if (!reason?.trim()) return;
+    f.lostReason = reason.trim();
+  }
+  const previousStatus = normalizeLeadStatus(f.status);
   f.status = newStatus;
-  if (newStatus === 'won' || newStatus === 'lost') f.completed = true;
+  if (['won', 'lost', 'hold'].includes(newStatus)) f.completed = true;
   else f.completed = false;
   f.updatedAt = Date.now();
+  if (previousStatus !== newStatus) {
+    const user = window.firebaseAuth?.currentUser;
+    f.auditTrail = (f.auditTrail || []).concat({
+      id: 'audit_status_' + Date.now(),
+      type: 'status',
+      from: previousStatus,
+      to: newStatus,
+      by: user?.uid || null,
+      byName: user?.displayName || user?.email?.split('@')[0] || '',
+      createdAt: Date.now()
+    });
+  }
   await dbSave(STORES.followups, f);
   STORE.followups = await dbGetAll(STORES.followups);
   renderFollowups();
   updateSidebarBadges();
   toast(`✅ ${LEAD_STATUSES[newStatus]?.label || newStatus}`, 'success');
+}
+
+/* ==================== LEAD DETAIL / CONTROL ROOM ==================== */
+function openLeadDetail(followupId) {
+  const f = STORE.followups.find(x => x.id === followupId);
+  if (!f) return;
+  const status = LEAD_STATUSES[normalizeLeadStatus(f.status)] || LEAD_STATUSES.new;
+  const activities = (f.activities || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const audit = (f.auditTrail || []).slice().sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const phone = String(f.phone || '').replace(/\D/g, '');
+  const matchingPackages = (STORE.packages || []).filter(p =>
+    String(p.customerId || '') === String(f.customerId || '') ||
+    String(p.customerPhone || '').replace(/\D/g,'') === phone
+  );
+
+  const activityHtml = activities.length ? activities.map(a => `
+    <div class="fk-detail-history-row">
+      <div><b>${esc(a.type || 'activity')}</b><span class="fk-source-badge ${a.verification && a.verification !== 'manual' ? 'system' : 'manual'}">${a.verification === 'system_verified' ? 'Legacy system event' : a.verification === 'system_initiated' ? 'System initiated' : 'Manual'}</span></div>
+      <div>${esc(a.note || '—')}</div>
+      <small>${esc(a.date || '')} · ${esc(a.byName || 'Unknown')}</small>
+    </div>`).join('') : '<div class="fk-detail-empty">No interaction history</div>';
+
+  const packageHtml = matchingPackages.length ? matchingPackages.map(p => `
+    <div class="fk-detail-history-row">
+      <div><b>${esc(p.name || p.refNo || 'Package')}</b></div>
+      <div>${esc(p.status || 'Draft')} · ${fmt(p.grandTotal)}</div>
+      <small>Profit: ${fmt(p.actualProfit || 0)} · Ref: ${esc(p.refNo || '—')}</small>
+    </div>`).join('') : '<div class="fk-detail-empty">No quotation or booking linked</div>';
+
+  const auditHtml = audit.length ? audit.map(a => `
+    <div class="fk-detail-history-row">
+      <div><b>${esc(a.type === 'ownership' ? 'Owner changed' : 'Status changed')}</b></div>
+      <div>${esc(a.from || '—')} → ${esc(a.to || '—')}</div>
+      <small>${new Date(a.createdAt || Date.now()).toLocaleString()}</small>
+    </div>`).join('') : '<div class="fk-detail-empty">No ownership or status changes</div>';
+
+  const html = `
+    <div class="modal-bg act" id="leadDetailModal" style="z-index:10000">
+      <div class="modal" style="max-width:920px">
+        <div class="modal-head">
+          <h2>🎯 ${esc(f.name)} — Lead Details</h2>
+          <button class="close-btn" onclick="this.closest('.modal-bg').remove()">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="fk-detail-summary">
+            <div><span>Status</span><b style="color:${status.color}">${status.icon} ${status.label}</b></div>
+            <div><span>Owner</span><b>${esc(getAssignedName(f.assignedTo))}</b></div>
+            <div><span>Next Deadline</span><b class="${isFollowupOverdue(f) ? 'fk-overdue-text' : ''}">${esc(f.nextDate || f.date || '—')} ${esc(f.time || '')}</b></div>
+            <div><span>Next Action</span><b>${esc(f.nextAction || 'Not set')}</b></div>
+          </div>
+          <div class="fk-detail-grid">
+            <section>
+              <h3>Customer & Travel Requirements</h3>
+              <p><b>Phone:</b> ${esc(f.phone || '—')} · <b>Email:</b> ${esc(f.email || '—')}</p>
+              <p><b>Service:</b> ${esc(f.serviceInterest || '—')} · <b>Package:</b> ${esc(f.packageInterest || '—')}</p>
+              <p><b>Campaign:</b> ${esc(f.campaign || '—')} · <b>Source:</b> ${esc(f.source || '—')}</p>
+              <p><b>Requirements:</b> ${esc(f.travelRequirements || 'Not recorded')}</p>
+              <p><b>Latest Note:</b> ${esc(f.notes || '—')}</p>
+              ${f.status === 'lost' ? `<p><b>Lost Reason:</b> ${esc(f.lostReason || '—')}</p>` : ''}
+            </section>
+            <section>
+              <h3>Quotation & Booking History</h3>
+              ${packageHtml}
+            </section>
+            <section>
+              <h3>Interaction History</h3>
+              ${activityHtml}
+            </section>
+            <section>
+              <h3>Follow-up & Ownership Audit</h3>
+              ${auditHtml}
+            </section>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <div></div>
+          <div class="right-actions">
+            <button class="btn btn-secondary" onclick="this.closest('.modal-bg').remove()">Close</button>
+            <button class="btn btn-secondary" onclick="openActivityLog(${f.id})">📋 Log Activity</button>
+            <button class="btn btn-primary" onclick="this.closest('.modal-bg').remove();openFollowSetup(${f.id})">✏️ Edit Lead</button>
+          </div>
+        </div>
+      </div>
+    </div>`;
+  document.getElementById('modalsContainer').insertAdjacentHTML('beforeend', html);
 }
 
 /* ==================== ACTIVITY LOG ==================== */
@@ -322,10 +813,23 @@ function openActivityLog(followupId) {
               <select id="actOutcome">
                 <option value="">-- No change --</option>
                 <option value="contacted">→ Contacted</option>
-                <option value="interested">→ Interested</option>
+                <option value="qualified">→ Qualified</option>
+                <option value="quoted">→ Quotation Sent</option>
                 <option value="negotiating">→ Negotiating</option>
+                <option value="payment_pending">→ Payment Pending</option>
                 <option value="won">→ Won</option>
                 <option value="lost">→ Lost</option>
+                <option value="hold">→ On Hold</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Call result</label>
+              <select id="actCallResult">
+                <option value="">Not a call / Not set</option>
+                <option value="connected">Connected</option>
+                <option value="no_answer">No answer</option>
+                <option value="busy">Busy</option>
+                <option value="voicemail">Voicemail</option>
               </select>
             </div>
           </div>
@@ -377,6 +881,8 @@ async function saveActivity() {
     duration: $('actDuration')?.value || '',
     note,
     outcome: $('actOutcome')?.value || '',
+    callOutcome: $('actType')?.value === 'call' ? ($('actCallResult')?.value || '') : '',
+    verification: 'manual',
     by: user?.uid || null,
     byName,
     createdAt: Date.now()
@@ -386,9 +892,31 @@ async function saveActivity() {
   f.activities.push(activity);
 
   if (activity.outcome) {
+    const previousStatus = normalizeLeadStatus(f.status);
+    if (activity.outcome === 'lost' && !f.lostReason) {
+      const reason = prompt('Lost reason is mandatory. Enter the reason:');
+      if (!reason?.trim()) {
+        f.activities.pop();
+        toast('Lost reason required', 'error');
+        return;
+      }
+      f.lostReason = reason.trim();
+    }
     f.status = activity.outcome;
-    if (activity.outcome === 'won' || activity.outcome === 'lost') f.completed = true;
+    if (['won', 'lost', 'hold'].includes(activity.outcome)) f.completed = true;
     else f.completed = false;
+    if (previousStatus !== activity.outcome) {
+      if (!f.auditTrail) f.auditTrail = [];
+      f.auditTrail.push({
+        id: 'audit_status_' + Date.now(),
+        type: 'status',
+        from: previousStatus,
+        to: activity.outcome,
+        by: user?.uid || null,
+        byName,
+        createdAt: Date.now()
+      });
+    }
   }
 
   f.updatedAt = Date.now();
@@ -424,17 +952,30 @@ function followFilterStatusChange(v) { followFilterStatus = v || 'all'; renderFo
 function followFilterPriorityChange(v) { followFilterPriority = v || 'all'; renderFollowups(); }
 function followFilterDateChange(v) { followFilterDateRange = v || 'all'; renderFollowups(); }
 function followSearchChange(v) { followSearchQuery = String(v || '').toLowerCase(); renderFollowups(); }
+function followDateRangeChange() {
+  followFilterDateFrom = $('followFilterDateFrom')?.value || '';
+  followFilterDateTo = $('followFilterDateTo')?.value || '';
+  renderFollowups();
+}
+function followFilterServiceChange(v) { followFilterService = v || 'all'; renderFollowups(); }
+function followFilterCampaignChange(v) { followFilterCampaign = v || 'all'; renderFollowups(); }
 
 function clearFollowFilters() {
   followFilterAssigned = 'all';
   followFilterStatus = 'all';
   followFilterPriority = 'all';
   followFilterDateRange = 'all';
+  followFilterDateFrom = '';
+  followFilterDateTo = '';
+  followFilterService = 'all';
+  followFilterCampaign = 'all';
   followSearchQuery = '';
-  ['followFilterAssigned', 'followFilterPriority', 'followFilterDate'].forEach(id => {
+  ['followFilterAssigned', 'followFilterStatus', 'followFilterPriority', 'followFilterDate', 'followFilterService', 'followFilterCampaign'].forEach(id => {
     const el = $(id);
     if (el) el.value = 'all';
   });
+  if ($('followFilterDateFrom')) $('followFilterDateFrom').value = '';
+  if ($('followFilterDateTo')) $('followFilterDateTo').value = '';
   const searchEl = $('followSearchInput');
   if (searchEl) searchEl.value = '';
   renderFollowups();
@@ -452,14 +993,38 @@ function getFilteredFollowups() {
     list = list.filter(f => String(f.assignedTo || '') === String(followFilterAssigned));
   }
   if (followFilterPriority !== 'all') {
-    list = list.filter(f => (f.priority || 'medium') === followFilterPriority);
+    list = list.filter(f => {
+      const priority = f.priority || 'warm';
+      if (followFilterPriority === 'hot') return ['hot', 'high'].includes(priority);
+      if (followFilterPriority === 'warm') return ['warm', 'medium'].includes(priority);
+      if (followFilterPriority === 'cold') return ['cold', 'low'].includes(priority);
+      return priority === followFilterPriority;
+    });
+  }
+  if (followFilterStatus !== 'all') {
+    list = list.filter(f => normalizeLeadStatus(f.status) === followFilterStatus);
+  }
+  if (followFilterService !== 'all') {
+    list = list.filter(f => (f.serviceInterest || '') === followFilterService);
+  }
+  if (followFilterCampaign !== 'all') {
+    list = list.filter(f => (f.campaign || '') === followFilterCampaign);
   }
   if (followFilterDateRange === 'today') {
-    list = list.filter(f => f.date === todayStr && !f.completed);
+    list = list.filter(f => (f.nextDate || f.date) === todayStr && !f.completed);
   } else if (followFilterDateRange === 'week') {
-    list = list.filter(f => f.date && f.date >= todayStr && f.date <= weekEndStr && !f.completed);
+    list = list.filter(f => {
+      const deadline = f.nextDate || f.date;
+      return deadline && deadline >= todayStr && deadline <= weekEndStr && !f.completed;
+    });
   } else if (followFilterDateRange === 'overdue') {
-    list = list.filter(f => f.date && f.date < todayStr && !f.completed);
+    list = list.filter(isFollowupOverdue);
+  }
+  if (followFilterDateFrom) {
+    list = list.filter(f => (f.nextDate || f.date || '') >= followFilterDateFrom);
+  }
+  if (followFilterDateTo) {
+    list = list.filter(f => (f.nextDate || f.date || '') <= followFilterDateTo);
   }
 
   if (followSearchQuery) {
@@ -474,6 +1039,122 @@ function getFilteredFollowups() {
   }
 
   return list;
+}
+
+function renderControlSummary() {
+  const el = $('fkControlSummary');
+  if (!el) return;
+
+  const leads = STORE.followups || [];
+  const counts = {};
+  Object.keys(LEAD_STATUSES).forEach(k => counts[k] = 0);
+  leads.forEach(f => {
+    const status = normalizeLeadStatus(f.status);
+    counts[status] = (counts[status] || 0) + 1;
+  });
+  const hot = leads.filter(f => ['hot', 'high'].includes(f.priority)).length;
+  const unassigned = leads.filter(f => isLeadOpen(f) && !hasEligibleLeadOwner(f)).length;
+  const overdue = leads.filter(isFollowupOverdue).length;
+  const confirmedStatuses = ['Confirmed', 'Paid', 'Visa Processing', 'Ticketed', 'Completed'];
+  const bookings = (STORE.packages || []).filter(p => confirmedStatuses.includes(p.status));
+  const profit = bookings.reduce((sum, p) => sum + (Number(p.actualProfit) || 0), 0);
+
+  const cards = [
+    ['Total', leads.length, 'var(--primary)'],
+    ['New', counts.new, '#3b82f6'],
+    ['Contacted', counts.contacted, '#8b5cf6'],
+    ['Qualified', counts.qualified, '#f97316'],
+    ['Quotation Sent', counts.quoted, '#eab308'],
+    ['Won', counts.won, '#22c55e'],
+    ['Lost / Hold', counts.lost + (counts.hold || 0), '#ef4444'],
+    ['Hot', hot, '#dc2626'],
+    ['Unassigned', unassigned, '#64748b'],
+    ['Overdue', overdue, '#b91c1c'],
+    ['Bookings', bookings.length, '#16a34a'],
+    ['Profit', fmt(profit), '#059669']
+  ];
+
+  el.innerHTML = cards.map(([label, value, color]) =>
+    `<div class="fk-summary-card" style="--fk-card-color:${color}">
+      <div class="fk-summary-value">${esc(String(value))}</div>
+      <div class="fk-summary-label">${esc(label)}</div>
+    </div>`
+  ).join('') + `
+    <div class="fk-accountability">
+      <div class="fk-accountability-head"><b>Owner Sales Control Room</b><span>Staff accountability & overdue control</span></div>
+      <div class="fk-workload-grid">
+      ${(() => {
+        const unassigned = leads.filter(f => isLeadOpen(f) && !hasEligibleLeadOwner(f));
+        const overdue = unassigned.filter(isFollowupOverdue).length;
+        return `<div class="fk-workload-card">
+          <div class="fk-workload-avatar" style="background:var(--red-bg);color:var(--red)">!</div>
+          <div class="fk-workload-main">
+            <div class="fk-workload-name">Unassigned</div>
+            <div class="fk-workload-meta">
+              <span><b>${unassigned.length}</b> open</span>
+              <span><b>${overdue}</b> overdue</span>
+            </div>
+          </div>
+        </div>`;
+      })()}
+      ${TEAM_MEMBERS.map(m => {
+        const owned = leads.filter(f => String(f.assignedTo || '') === String(m.id));
+        const open = owned.filter(isLeadOpen);
+        const overdueStaff = owned.filter(isFollowupOverdue).length;
+        const won = owned.filter(f => normalizeLeadStatus(f.status) === 'won').length;
+        const photo = getAssignedPhoto(m.id);
+        return `<div class="fk-workload-card">
+          <div class="fk-workload-avatar">${photo ? `<img src="${esc(photo)}" alt="">` : esc((m.name || '?').charAt(0).toUpperCase())}</div>
+          <div class="fk-workload-main">
+            <div class="fk-workload-name">${esc(m.name)}</div>
+            <div class="fk-workload-meta">
+              <span><b>${owned.length}</b> handled</span>
+              <span><b>${open.length}</b> open</span>
+              <span><b>${overdueStaff}</b> overdue</span>
+              <span><b>${won}</b> won</span>
+            </div>
+          </div>
+        </div>`;
+      }).join('')}
+      </div>
+      ${TEAM_MEMBERS.map(m => {
+        const owned = leads.filter(f => String(f.assignedTo || '') === String(m.id));
+        const open = owned.filter(isLeadOpen);
+        const activities = owned.flatMap(f => f.activities || []);
+        const calls = activities.filter(a => a.type === 'call');
+        const whatsapp = activities.filter(a => a.type === 'whatsapp');
+        const qualified = owned.filter(f => normalizeLeadStatus(f.status) === 'qualified').length;
+        const quoted = owned.filter(f => normalizeLeadStatus(f.status) === 'quoted').length;
+        const won = owned.filter(f => normalizeLeadStatus(f.status) === 'won').length;
+        const lost = owned.filter(f => normalizeLeadStatus(f.status) === 'lost').length;
+        const overdueStaff = owned.filter(isFollowupOverdue).length;
+        const dueStaff = open.filter(f => (f.nextDate || f.date) && (f.nextDate || f.date) <= today()).length;
+        const completedStaff = owned.filter(f => !!f.completed).length;
+        const phoneSet = owned.map(f => String(f.phone || '').replace(/\D/g,'')).filter(Boolean);
+        const staffPackages = (STORE.packages || []).filter(p =>
+          phoneSet.includes(String(p.customerPhone || '').replace(/\D/g,'')) ||
+          String(p.assignedTo || '') === String(m.id)
+        );
+        const staffProfit = staffPackages.reduce((sum, p) => sum + (Number(p.actualProfit) || 0), 0);
+        const conversion = owned.length ? ((won / owned.length) * 100).toFixed(1) : '0.0';
+        return `<div class="fk-staff-row">
+          <div><b>${esc(m.name)}</b><small>${esc(m.role || 'staff')}</small></div>
+          <div><b>${owned.length}</b><small>Assigned</small></div>
+          <div><b>${owned.length}</b><small>Unique Worked</small></div>
+          <div><b>${open.length}</b><small>Open</small></div>
+          <div><b>${calls.length}</b><small>Calls</small></div>
+          <div><b>${whatsapp.length}</b><small>WhatsApp</small></div>
+          <div><b>${qualified}</b><small>Qualified</small></div>
+          <div><b>${quoted}</b><small>Quoted</small></div>
+          <div><b>${dueStaff}</b><small>Follow-ups Due</small></div>
+          <div><b>${completedStaff}</b><small>Completed</small></div>
+          <div><b>${overdueStaff}</b><small>Overdue</small></div>
+          <div><b>${won}/${lost}</b><small>Won / Lost</small></div>
+          <div><b>${conversion}%</b><small>Conversion</small></div>
+          <div><b>${fmt(staffProfit)}</b><small>Profit</small></div>
+        </div>`;
+      }).join('')}
+    </div>`;
 }
 
 /* ==================== MAIN RENDER ==================== */
@@ -491,6 +1172,34 @@ function renderFollowups() {
       TEAM_MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
     assignedEl.value = cur || 'all';
   }
+
+  const statusEl = $('followFilterStatus');
+  if (statusEl) {
+    const cur = statusEl.value || 'all';
+    statusEl.innerHTML = '<option value="all">📊 All Pipeline</option>' +
+      Object.entries(LEAD_STATUSES).map(([key, cfg]) => `<option value="${key}">${cfg.icon} ${cfg.label}</option>`).join('');
+    statusEl.value = cur;
+  }
+
+  const serviceEl = $('followFilterService');
+  if (serviceEl) {
+    const cur = serviceEl.value || 'all';
+    const services = [...new Set((STORE.followups || []).map(f => f.serviceInterest).filter(Boolean))].sort();
+    serviceEl.innerHTML = '<option value="all">🧳 All Services</option>' +
+      services.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    serviceEl.value = cur;
+  }
+
+  const campaignEl = $('followFilterCampaign');
+  if (campaignEl) {
+    const cur = campaignEl.value || 'all';
+    const campaigns = [...new Set((STORE.followups || []).map(f => f.campaign).filter(Boolean))].sort();
+    campaignEl.innerHTML = '<option value="all">📣 All Campaigns</option>' +
+      campaigns.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    campaignEl.value = cur;
+  }
+
+  renderControlSummary();
 
   /* Header sub */
   const allFollowups = STORE.followups || [];
@@ -555,16 +1264,19 @@ function renderKanban(filtered) {
 }
 
 function renderKanbanCard(f, todayStr) {
-  const isOverdue = f.date < todayStr && !f.completed;
-  const isToday = f.date === todayStr && !f.completed;
+  const deadline = f.nextDate || f.date;
+  const isOverdue = isFollowupOverdue(f);
+  const isToday = deadline === todayStr && isLeadOpen(f);
   const assignedName = getAssignedName(f.assignedTo);
   const assignedPhoto = getAssignedPhoto(f.assignedTo);
-  const priorityLabel = { low: '🟢', medium: '🟡', high: '🔴' }[f.priority || 'medium'];
+  const priorityLabel = { cold: '🔵 Cold', warm: '🟠 Warm', hot: '🔥 Hot', low: '🔵 Cold', medium: '🟠 Warm', high: '🔥 Hot' }[f.priority || 'warm'];
   const activityCount = (f.activities || []).length;
   const sourceLabel = f.source ? LEAD_SOURCES.find(s => s.id === f.source)?.label : '';
+  const latest = getLeadActivity(f);
+  const serviceLabel = f.serviceInterest ? `🧳 ${esc(f.serviceInterest)}${f.packageInterest ? ' · ' + esc(f.packageInterest) : ''}` : '';
 
   return `
-    <div class="fk-card" data-id="${f.id}" onclick="openFollowSetup(${f.id})">
+    <div class="fk-card" data-id="${f.id}" onclick="openLeadDetail(${f.id})">
       <div class="fk-card-head">
         <div class="fk-card-avatar ${assignedPhoto ? 'has-photo' : ''}">
           ${assignedPhoto
@@ -579,6 +1291,7 @@ function renderKanbanCard(f, todayStr) {
       </div>
 
       ${f.subject ? `<div class="fk-card-subject">${esc(f.subject)}</div>` : ''}
+      ${serviceLabel ? `<div class="fk-card-service">${serviceLabel}</div>` : ''}
 
       ${f.estimatedValue ? `
         <div class="fk-card-value">
@@ -587,8 +1300,10 @@ function renderKanbanCard(f, todayStr) {
       ` : ''}
 
       <div class="fk-card-meta">
-        ${f.date ? `<span class="${isOverdue ? 'overdue' : isToday ? 'today' : ''}">📅 ${esc(f.date)}${isOverdue ? ' ⚠️' : isToday ? ' 🔥' : ''}</span>` : ''}
+        ${deadline ? `<span class="${isOverdue ? 'overdue' : isToday ? 'today' : ''}">📅 ${esc(deadline)}${f.time ? ' · ' + esc(f.time) : ''}${isOverdue ? ' ⚠️ Overdue' : isToday ? ' 🔥 Today' : ''}</span>` : ''}
         ${sourceLabel ? `<span>${sourceLabel}</span>` : ''}
+        ${f.nextAction ? `<span>✅ ${esc(f.nextAction)}</span>` : ''}
+        ${latest ? `<span>🕘 ${esc(latest.type || 'activity')} · ${esc(latest.date || '')}</span>` : '<span>🕘 No activity</span>'}
       </div>
 
       ${(f.tags || []).length ? `
@@ -636,9 +1351,29 @@ function initKanbanSortable() {
         const f = STORE.followups.find(x => x.id === cardId);
         if (!f) return;
 
+        if (newStatus === 'lost' && !f.lostReason) {
+          const reason = prompt('Lost reason is mandatory. Enter the reason:');
+          if (!reason?.trim()) {
+            renderFollowups();
+            toast('Lost reason required', 'error');
+            return;
+          }
+          f.lostReason = reason.trim();
+        }
+        if (newStatus === 'new') {
+          f.completed = false;
+        }
         f.status = newStatus;
-        f.completed = newStatus === 'won' || newStatus === 'lost';
+        f.completed = ['won', 'lost', 'hold'].includes(newStatus);
         f.updatedAt = Date.now();
+        f.auditTrail = (f.auditTrail || []).concat({
+          id: 'audit_status_' + Date.now(),
+          type: 'status',
+          from: normalizeLeadStatus(oldStatus),
+          to: newStatus,
+          by: window.firebaseAuth?.currentUser?.uid || null,
+          createdAt: Date.now()
+        });
 
         try {
           await dbSave(STORES.followups, f);
@@ -669,14 +1404,16 @@ function renderListView(filtered) {
 
   el.innerHTML = filtered.map(f => {
     const status = LEAD_STATUSES[f.status || 'new'] || LEAD_STATUSES.new;
-    const isOverdue = f.date < todayStr && !f.completed;
+    const statusKey = normalizeLeadStatus(f.status);
+    const statusResolved = LEAD_STATUSES[statusKey] || LEAD_STATUSES.new;
+    const isOverdue = isFollowupOverdue(f);
     const assignedName = getAssignedName(f.assignedTo);
     const assignedPhoto = getAssignedPhoto(f.assignedTo);
-    const priorityLabel = { low: '🟢', medium: '🟡', high: '🔴' }[f.priority || 'medium'];
+    const priorityLabel = { cold: '🔵', warm: '🟠', hot: '🔥', low: '🔵', medium: '🟠', high: '🔥' }[f.priority || 'warm'];
 
     return `
-      <div class="follow-lead-card" onclick="openFollowSetup(${f.id})">
-        <div class="followup-icon" style="background:${status.bg};color:${status.color};border:1.5px solid ${status.color}33">
+      <div class="follow-lead-card" onclick="openLeadDetail(${f.id})">
+        <div class="followup-icon" style="background:${statusResolved.bg};color:${statusResolved.color};border:1.5px solid ${statusResolved.color}33">
           👤
         </div>
         <div class="follow-lead-info">
@@ -755,13 +1492,43 @@ function followWhatsApp(phone, name, event) {
   if (clean.startsWith('01')) clean = '88' + clean;
   else if (clean.startsWith('1') && clean.length === 10) clean = '880' + clean;
   const msg = `আসসালামু আলাইকুম ${name},\n\nআপনার Umrah প্যাকেজ নিয়ে কথা বলতে চাই। কখন যোগাযোগ করতে পারি?`;
+  logSystemContactEvent('whatsapp', phone, name);
   window.open(`https://wa.me/${clean}?text=${encodeURIComponent(msg)}`, '_blank');
 }
 
 function followCall(phone, event) {
   if (event) event.stopPropagation();
   if (!phone) { toast('No phone number', 'error'); return; }
+  logSystemContactEvent('call', phone, '');
   window.location.href = `tel:${phone}`;
+}
+
+async function logSystemContactEvent(type, phone, name) {
+  const cleanPhone = String(phone || '').replace(/\D/g, '');
+  const f = (STORE.followups || []).find(x =>
+    String(x.phone || '').replace(/\D/g, '') === cleanPhone
+  );
+  if (!f) return;
+  const user = window.firebaseAuth?.currentUser;
+  if (!f.activities) f.activities = [];
+  f.activities.push({
+    id: 'act_system_' + Date.now(),
+    type,
+    date: today(),
+    duration: '',
+    note: type === 'whatsapp'
+      ? 'WhatsApp conversation link opened by staff'
+      : 'Phone call link initiated by staff',
+    outcome: '',
+    verification: 'system_initiated',
+    by: user?.uid || null,
+    byName: user?.displayName || user?.email?.split('@')[0] || 'System',
+    createdAt: Date.now()
+  });
+  f.updatedAt = Date.now();
+  await dbSave(STORES.followups, f).catch(e => toast('Activity log failed: ' + e.message, 'error'));
+  STORE.followups = await dbGetAll(STORES.followups);
+  renderFollowups();
 }
 
 /* ==================== INIT ==================== */

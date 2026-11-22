@@ -18,6 +18,7 @@ const STORES = {
   vendors: 'vendors',
   payments: 'payments',
   followups: 'followups',
+  dailyLeadEntries: 'dailyLeadEntries',
   images: 'images',
   settings: 'settings',
   userProfiles: 'userProfiles'

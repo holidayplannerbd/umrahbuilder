@@ -29,6 +29,12 @@ async function nav(page, el) {
   /* ⭐ STRICT Role Check */
   const userRole = (window.currentUserRole || 'admin').toLowerCase();
 
+  /* Owner/Admin only: CRM follow-ups and performance */
+  if (!['admin'].includes(userRole) && ['followups', 'performance'].includes(page)) {
+    if (typeof toast === 'function') toast('❌ Follow-ups এবং Performance Owner/Admin only', 'error');
+    return;
+  }
+
   /* Accountant may open Settings for account security only. */
   if (userRole === 'accountant') {
     const allowedPages = ['accounts', 'analytics', 'documents', 'reports', 'tasks', 'settings'];
@@ -137,7 +143,10 @@ function updateSidebarBadges() {
     p.followupDate && p.followupDate <= todayStr &&
     !['Confirmed','Paid','Travelled','Completed','Cancelled'].includes(p.status)
   ).length;
-  const dueLead = STORE.followups.filter(f => f.date && f.date <= todayStr && !f.completed).length;
+  const dueLead = STORE.followups.filter(f => {
+    const deadline = f.nextDate || f.date;
+    return deadline && deadline <= todayStr && !f.completed;
+  }).length;
   set('navFollowCount', duePkg + dueLead);
 
   if (window.tasksCache) {

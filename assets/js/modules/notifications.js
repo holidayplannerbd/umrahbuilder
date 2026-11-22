@@ -409,8 +409,14 @@ async function checkDateBasedReminders() {
      2. FOLLOW-UPS — Basic
      ============================================================ */
   const followups = STORE.followups || [];
-  const overdueFollowups = followups.filter(f => !f.completed && f.date && f.date < todayStr);
-  const todayFollowups = followups.filter(f => !f.completed && f.date === todayStr);
+  const overdueFollowups = followups.filter(f => {
+    const deadline = f.nextDate || f.date;
+    return !f.completed && deadline && deadline < todayStr;
+  });
+  const todayFollowups = followups.filter(f => {
+    const deadline = f.nextDate || f.date;
+    return !f.completed && deadline === todayStr;
+  });
 
   if (overdueFollowups.length > 0) {
     await addNotification({
