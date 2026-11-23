@@ -1071,6 +1071,8 @@ body {
             return;
           }
           localStorage.setItem('umrah_session_start', String(Date.now()));
+          localStorage.setItem('umrah_active_page', 'dashboard');
+          localStorage.setItem('umrah_show_login_overview', String(Date.now()));
           window.location.href = 'index.html';
         })
         .catch(() => signOut(auth));
@@ -1121,6 +1123,8 @@ body {
       if (!window.firebaseAuth) throw new Error('Firebase not ready. Please wait.');
       const { signInWithEmailAndPassword } = window.firebaseAuthFns;
       await signInWithEmailAndPassword(window.firebaseAuth, email, password);
+      localStorage.setItem('umrah_active_page', 'dashboard');
+      localStorage.setItem('umrah_show_login_overview', String(Date.now()));
       window.location.href = 'index.html';
     } catch (err) {
       btn.classList.remove('loading');
@@ -1174,7 +1178,8 @@ body {
       provider.setCustomParameters({ prompt: 'select_account' });
 
       const result = await signInWithPopup(window.firebaseAuth, provider);
-
+      localStorage.setItem('umrah_active_page', 'dashboard');
+      localStorage.setItem('umrah_show_login_overview', String(Date.now()));
       window.location.href = 'index.html';
 
     } catch (err) {
@@ -1275,6 +1280,8 @@ body {
       if (!window.firebaseAuth) throw new Error('Firebase not ready. Please wait.');
       const { signInWithEmailAndPassword } = window.firebaseAuthFns;
       await signInWithEmailAndPassword(window.firebaseAuth, email, password);
+      localStorage.setItem('umrah_active_page', 'dashboard');
+      localStorage.setItem('umrah_show_login_overview', String(Date.now()));
       window.location.href = 'index.html';
     } catch (err) {
       btn.classList.remove('loading');
@@ -1356,7 +1363,8 @@ body {
       provider.setCustomParameters({ prompt: 'select_account' });
 
       const result = await signInWithPopup(window.firebaseAuth, provider);
-
+      localStorage.setItem('umrah_active_page', 'dashboard');
+      localStorage.setItem('umrah_show_login_overview', String(Date.now()));
       window.location.href = 'index.html';
 
     } catch (err) {

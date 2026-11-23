@@ -5,10 +5,14 @@
 
 async function toggleTheme() {
   const isDark = document.body.classList.toggle('dark');
+  const uid = window.firebaseAuth?.currentUser?.uid;
   try {
-    const s = await dbGetSetting('settings') || {};
-    s.theme = isDark ? 'dark' : 'light';
-    await dbSaveSetting('settings', s);
+    if (uid) {
+      localStorage.setItem(`umrah_theme_${uid}`, isDark ? 'dark' : 'light');
+      if (typeof dbSaveUserProfile === 'function') {
+        await dbSaveUserProfile({ theme: isDark ? 'dark' : 'light' });
+      }
+    }
   } catch (e) {}
   updateThemeUI(isDark);
   toast(isDark ? '🌙 Night mode ON' : '☀️ Light mode ON', 'info');
@@ -33,8 +37,17 @@ function updateThemeUI(isDark) {
 
 async function loadTheme() {
   try {
-    const s = await dbGetSetting('settings') || {};
-    const isDark = s.theme === 'dark';
+    const uid = window.firebaseAuth?.currentUser?.uid;
+    let theme = '';
+    if (uid) {
+      theme = localStorage.getItem(`umrah_theme_${uid}`) || '';
+      if (!theme && typeof dbGetUserProfile === 'function') {
+        const profile = await dbGetUserProfile();
+        theme = profile?.theme || '';
+        if (theme) localStorage.setItem(`umrah_theme_${uid}`, theme);
+      }
+    }
+    const isDark = theme === 'dark';
     document.body.classList.toggle('dark', isDark);
     updateThemeUI(isDark);
   } catch (e) {}

@@ -104,6 +104,202 @@ function isMyPackage(pkg) {
   return cu && pkg.userId === cu.uid;
 }
 
+function isLoginOverviewTaskAssigned(task, uid, email) {
+  if (!task.assignedTo) return String(task.createdBy || '') === uid;
+  const assigned = Array.isArray(task.assignedTo) ? task.assignedTo : [task.assignedTo];
+  return assigned.some(value =>
+    String(value || '').toLowerCase() === String(uid || '').toLowerCase() ||
+    String(value || '').toLowerCase() === String(email || '').toLowerCase() ||
+    String(value || '').toLowerCase() === 'both'
+  );
+}
+
+async function showLoginOverview() {
+  const shouldShow = localStorage.getItem('umrah_show_login_overview');
+  if (!shouldShow) return;
+  localStorage.removeItem('umrah_show_login_overview');
+
+  const user = window.firebaseAuth?.currentUser;
+  if (!user) return;
+  const info = await getCurrentUserInfo();
+  const todayStr = today();
+  if (typeof refreshUserProfiles === 'function') await refreshUserProfiles();
+
+  let allTasks = window.tasksState?.tasks || [];
+  if (!allTasks.length) {
+    try {
+      const { collection, getDocs } = window.firebaseFns;
+      const snap = await getDocs(collection(window.firebaseDB, 'tasks'));
+      allTasks = [];
+      snap.forEach(doc => allTasks.push({ ...doc.data(), id: doc.data().id || doc.id }));
+      if (window.tasksState) window.tasksState.tasks = allTasks;
+    } catch (e) {
+      allTasks = [];
+    }
+  }
+
+  const pendingTasks = allTasks.filter(task =>
+    !task.done &&
+    String(task.status || '').toLowerCase() !== 'done'
+  ).sort((a, b) => String(a.due || a.dueDate || a.deadline || '').localeCompare(String(b.due || b.dueDate || b.deadline || '')));
+
+  const overdueTasks = pendingTasks.filter(task =>
+    (task.due || task.dueDate || task.deadline) &&
+    String(task.due || task.dueDate || task.deadline) < todayStr
+  );
+  const todayTasks = pendingTasks.filter(task =>
+    String(task.dueDate || task.due || task.deadline) === todayStr
+  );
+
+  const pendingFollows = (STORE.followups || []).filter(f =>
+    !f.completed &&
+    !['won', 'lost', 'hold'].includes(normalizeLeadStatus(f.status))
+  ).sort((a, b) =>
+    String(a.nextDate || a.date || '').localeCompare(String(b.nextDate || b.date || ''))
+  );
+  const dueFollows = pendingFollows.filter(f =>
+    (f.nextDate || f.date) && String(f.nextDate || f.date) <= todayStr
+  );
+
+  const packageFollows = (STORE.packages || []).filter(p =>
+    p.status === 'Follow-up' ||
+    (p.followupDate && p.followupDate <= todayStr &&
+      !['Confirmed', 'Paid', 'Travelled', 'Completed', 'Cancelled'].includes(p.status))
+  );
+
+  let dueAmount = 0;
+  const dueCustomers = [];
+  (STORE.customers || []).forEach(customer => {
+    if (typeof getCustomerTotals === 'function') {
+      const due = Math.max(0, Number(getCustomerTotals(customer)?.due || 0));
+      dueAmount += due;
+      if (due > 0) dueCustomers.push({ name: customer.customerName || 'Customer', phone: customer.phone || '', due });
+    }
+  });
+  dueCustomers.sort((a, b) => b.due - a.due);
+
+  const unreadNotifications = (NOTIF_STATE?.notifications || []).filter(n => !n.read).length;
+  const completedTasks = allTasks.filter(task =>
+    task.done === true || String(task.status || '').toLowerCase() === 'done'
+  ).length;
+
+  $('loginOverviewName').textContent = `Welcome back, ${info.name}`;
+  $('loginOverviewRole').textContent = `${info.profile?.role ? info.profile.role[0].toUpperCase() + info.profile.role.slice(1) : 'Team'} account`;
+  $('loginOverviewTime').textContent = new Intl.DateTimeFormat('en-US', {
+    weekday: 'long', month: 'short', day: 'numeric'
+  }).format(new Date()).toUpperCase();
+
+  const avatar = $('loginOverviewAvatar');
+  if (avatar) {
+    avatar.innerHTML = info.photo
+      ? `<img src="${esc(info.photo)}" alt="${esc(info.name)}">`
+      : esc((info.name?.[0] || 'U').toUpperCase());
+  }
+
+  const profiles = window.__userProfiles || {};
+  const employeeMap = new Map();
+  Object.values(profiles).forEach(profile => {
+    if (profile?.uid && String(profile.role || '').toLowerCase() !== 'accountant') {
+      employeeMap.set(String(profile.uid), profile);
+    }
+  });
+  if (typeof TEAM_MEMBERS !== 'undefined') {
+    TEAM_MEMBERS.forEach(member => {
+      if (!employeeMap.has(String(member.id))) employeeMap.set(String(member.id), member);
+    });
+  }
+  const employees = [...employeeMap.values()];
+
+  const taskMatchesEmployee = (task, employee) => {
+    const identities = [employee.uid, employee.id, employee.email, employee.name]
+      .filter(Boolean).map(value => String(value).toLowerCase());
+    const assigned = Array.isArray(task.assignedTo) ? task.assignedTo : [task.assignedTo];
+    return assigned.some(value => {
+      const identity = String(value || '').toLowerCase();
+      return identities.includes(identity) || identity === 'both';
+    });
+  };
+  const leadMatchesEmployee = (lead, employee) => {
+    const identities = [employee.uid, employee.id, employee.email, employee.name]
+      .filter(Boolean).map(value => String(value).toLowerCase());
+    return identities.includes(String(lead.assignedTo || '').toLowerCase());
+  };
+
+  $('loginOverviewStats').innerHTML = `
+    <div class="login-overview-stat"><span>Team Members</span><strong>${employees.length}</strong></div>
+    <div class="login-overview-stat"><span>Tasks Due</span><strong>${pendingTasks.length}</strong></div>
+    <div class="login-overview-stat"><span>Follow-ups</span><strong>${dueFollows.length}</strong></div>
+    <div class="login-overview-stat"><span>Package Due</span><strong>${packageFollows.length}</strong></div>
+    <div class="login-overview-stat"><span>Customer Due</span><strong>${fmt(dueAmount)}</strong></div>
+  `;
+
+  const teamHtml = employees.slice(0, 8).map(employee => {
+    const employeeId = employee.uid || employee.id || '';
+    const employeeTasks = pendingTasks.filter(task => taskMatchesEmployee(task, employee));
+    const employeeLeads = dueFollows.filter(lead => leadMatchesEmployee(lead, employee));
+    const employeeName = employee.name || employee.email?.split('@')[0] || 'Employee';
+    const employeeRole = employee.role || 'staff';
+    const photo = employee.photo || '';
+    return `
+      <div class="login-overview-team-card">
+        <div class="login-overview-team-avatar">
+          ${photo ? `<img src="${esc(photo)}" alt="${esc(employeeName)}">` : esc(employeeName[0]?.toUpperCase() || 'E')}
+        </div>
+        <div class="login-overview-team-main">
+          <b>${esc(employeeName)}</b>
+          <span>${esc(employeeRole[0]?.toUpperCase() + employeeRole.slice(1))}</span>
+        </div>
+        <div class="login-overview-team-count"><b>${employeeTasks.length}</b><span>Tasks</span></div>
+        <div class="login-overview-team-count follow"><b>${employeeLeads.length}</b><span>Leads</span></div>
+      </div>`;
+  }).join('');
+  $('loginOverviewTeam').innerHTML = teamHtml || `<div class="login-overview-empty">No employee profiles found</div>`;
+
+  const taskItems = pendingTasks.slice(0, 6);
+  $('loginOverviewTaskCount').textContent = `${pendingTasks.length} pending`;
+  $('loginOverviewTasks').innerHTML = taskItems.length ? taskItems.map(task => {
+    const dueDate = task.due || task.dueDate || task.deadline || '';
+    const overdue = dueDate && dueDate < todayStr;
+    return `<div class="login-overview-item">
+      <div class="login-overview-item-icon">${overdue ? '⚠️' : '📋'}</div>
+      <div class="login-overview-item-main">
+        <b>${esc(task.title || task.name || 'Untitled task')}</b>
+        <span>${overdue ? 'Overdue' : 'Due'} · ${esc(dueDate || 'No date')}</span>
+      </div>
+    </div>`;
+  }).join('') : `<div class="login-overview-empty">✅ No pending tasks</div>`;
+
+  const followItems = dueFollows.slice(0, 6);
+  $('loginOverviewFollowCount').textContent = `${dueFollows.length} due`;
+  $('loginOverviewFollows').innerHTML = followItems.length ? followItems.map(f => {
+    const date = f.nextDate || f.date || '';
+    return `<div class="login-overview-item">
+      <div class="login-overview-item-icon">🔔</div>
+      <div class="login-overview-item-main">
+        <b>${esc(f.name || 'Lead follow-up')}</b>
+        <span>${esc(f.nextAction || f.serviceInterest || 'Follow up')} · ${esc(date)}</span>
+      </div>
+    </div>`;
+  }).join('') : `<div class="login-overview-empty">✅ No due follow-ups</div>`;
+
+  $('loginOverviewPaymentCount').textContent = `${dueCustomers.length} customer${dueCustomers.length === 1 ? '' : 's'}`;
+  $('loginOverviewPayments').innerHTML = dueCustomers.slice(0, 6).length
+    ? dueCustomers.slice(0, 6).map(customer => `<div class="login-overview-item">
+        <div class="login-overview-item-icon" style="background:var(--red-bg)">💳</div>
+        <div class="login-overview-item-main">
+          <b>${esc(customer.name)}</b>
+          <span>${esc(customer.phone || 'No phone')} · Due ${fmt(customer.due)}</span>
+        </div>
+      </div>`).join('')
+    : `<div class="login-overview-empty">✅ No customer payment dues</div>`;
+
+  const totalAttention = pendingTasks.length + dueFollows.length + packageFollows.length;
+  $('loginOverviewDone').innerHTML = totalAttention
+    ? `${pendingTasks.length ? `<b>${overdueTasks.length + todayTasks.length}</b> urgent · ` : ''}${completedTasks} task${completedTasks === 1 ? '' : 's'} completed · ${unreadNotifications} unread`
+    : 'Everything pending is cleared';
+
+  openModal('loginOverviewModal');
+}
 /* ==================== RENDER DASHBOARD ==================== */
 async function renderDashboard() {
   const setNum = (id, n) => {

@@ -1554,7 +1554,7 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="field"><label>Next Follow-up Deadline <span class="req">*</span></label><input type="date" id="followNextDate"><div class="err-msg">Required for open leads</div></div>
         <div class="field"><label>Time <span class="req">*</span></label><input type="time" id="followTime"><div class="err-msg">Required for open leads</div></div>
         <div class="field"><label>Priority</label><select id="followPriority"><option value="hot">🔥 Hot</option><option value="warm" selected>🟠 Warm</option><option value="cold">🔵 Cold</option></select></div>
-        <div class="field"><label>👤 Assigned To</label><select id="followAssigned"><option value="">-- Unassigned --</option></select></div>
+        <div class="field"><label>👤 Assigned To <span class="req">*</span></label><select id="followAssigned"><option value="">-- Select Member --</option></select><div class="err-msg">Assigned member required</div></div>
         <div class="field"><label>📱 Lead Source</label><select id="followSource"><option value="">-- Select --</option></select></div>
         <div class="field"><label>🧳 Service Interest</label><select id="followService"><option value="">-- Select --</option><option value="Umrah">Umrah</option><option value="Hajj">Hajj</option><option value="Holiday">Holiday</option><option value="Visa">Visa</option><option value="Ticket">Ticket</option><option value="Other">Other</option></select></div>
         <div class="field"><label>📦 Package Interest</label><input type="text" id="followPackageInterest" placeholder="Economy / Family / 10-night"></div>
@@ -1695,6 +1695,45 @@ Cancellation within 24 hours: No refund</textarea></div>
   </div>
 </div>
 
+<!-- ============ LOGIN OVERVIEW MODAL ============ -->
+<div class="modal-bg" id="loginOverviewModal">
+  <div class="modal login-overview-modal" style="max-width:760px">
+    <div class="login-overview-hero">
+      <button class="login-overview-close" onclick="closeModal('loginOverviewModal')" aria-label="Close">✕</button>
+      <div class="login-overview-profile">
+        <div class="login-overview-avatar" id="loginOverviewAvatar"></div>
+        <div>
+          <div class="login-overview-eyebrow" id="loginOverviewTime">TODAY'S OVERVIEW</div>
+          <h2 id="loginOverviewName">Welcome back</h2>
+          <p id="loginOverviewRole">Here is what needs your attention.</p>
+        </div>
+      </div>
+    </div>
+    <div class="login-overview-body">
+      <div class="login-overview-stats" id="loginOverviewStats"></div>
+      <div class="login-overview-team" id="loginOverviewTeam"></div>
+      <div class="login-overview-grid">
+        <div class="login-overview-section">
+          <div class="login-overview-section-head"><h3>Priority Tasks</h3><span id="loginOverviewTaskCount">0 pending</span></div>
+          <div id="loginOverviewTasks"></div>
+        </div>
+        <div class="login-overview-section">
+          <div class="login-overview-section-head"><h3>Follow-ups</h3><span id="loginOverviewFollowCount">0 due</span></div>
+          <div id="loginOverviewFollows"></div>
+        </div>
+        <div class="login-overview-section">
+          <div class="login-overview-section-head"><h3>Payment Dues</h3><span id="loginOverviewPaymentCount">0 customers</span></div>
+          <div id="loginOverviewPayments"></div>
+        </div>
+      </div>
+      <div class="login-overview-footer">
+        <div class="login-overview-complete" id="loginOverviewDone"></div>
+        <button class="btn btn-primary" onclick="closeModal('loginOverviewModal')">Start Working →</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ============ INVOICE SETUP MODAL ============ -->
 <div class="modal-bg" id="invoiceSetupModal">
   <div class="modal wide" style="max-width: 1000px;">
@@ -1724,6 +1763,14 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="field">
           <label>Issued By</label>
           <input type="text" id="invIssuedBy" placeholder="Agent Name">
+        </div>
+        <div class="field">
+          <label>Prepared By</label>
+          <input type="text" id="invPreparedBy" placeholder="Prepared by name">
+        </div>
+        <div class="field">
+          <label>Checked By</label>
+          <input type="text" id="invCheckedBy" placeholder="Checked by name">
         </div>
         <div class="field">
           <label>Client Ref (optional)</label>

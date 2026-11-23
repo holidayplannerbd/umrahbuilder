@@ -123,6 +123,9 @@ async function init() {
       console.warn('Navigation safe-guard caught error:', navErr);
       if (initialPage === 'packages' && typeof renderPackages === 'function') renderPackages();
     }
+    if (typeof showLoginOverview === 'function') {
+      setTimeout(showLoginOverview, 650);
+    }
     
     document.body.classList.add('app-ready');
     if (typeof toast === 'function') toast('✅ Umrah Builder ready');

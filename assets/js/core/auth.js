@@ -16,6 +16,7 @@ async function logout() {
   try {
     // ⭐ Session clear
     localStorage.removeItem('umrah_session_start');
+    localStorage.removeItem('umrah_show_login_overview');
 
     if (window.firebaseAuth && window.firebaseAuthFns) {
       const { signOut } = window.firebaseAuthFns;

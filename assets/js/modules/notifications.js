@@ -11,6 +11,25 @@ let NOTIF_STATE = {
   unsubscribe: null
 };
 
+function getNotificationUserId() {
+  return window.firebaseAuth?.currentUser?.uid || '';
+}
+
+function isNotificationHiddenFromUser(notification, uid) {
+  return !!uid && (notification.hiddenFrom || []).includes(uid);
+}
+
+function isNotificationReadByUser(notification, uid) {
+  if (!uid) return !!notification.read;
+  return (notification.readBy || []).includes(uid) || !!notification.read;
+}
+
+function prepareNotificationsForUser(notifications, uid) {
+  return (notifications || [])
+    .filter(n => !isNotificationHiddenFromUser(n, uid))
+    .map(n => ({ ...n, read: isNotificationReadByUser(n, uid) }));
+}
+
 /* ==================== ROLE TARGETS ==================== */
 const NOTIF_DEFAULT_TARGETS = {
   'package_create':   ['admin'],
@@ -69,7 +88,7 @@ function startNotificationsListener() {
         const myUid = user.uid;
         const myEmail = user.email;
 
-        const myNotifs = allNotifs.filter(n => {
+        const myNotifs = prepareNotificationsForUser(allNotifs, myUid).filter(n => {
           if (n.targetUid === myUid) return true;
           if (n.targetEmail === myEmail) return true;
           if (Array.isArray(n.targetRoles)) {
@@ -135,7 +154,7 @@ async function loadNotifications() {
     const myUid = user.uid;
     const myEmail = user.email;
 
-    NOTIF_STATE.notifications = allNotifs.filter(n => {
+    NOTIF_STATE.notifications = prepareNotificationsForUser(allNotifs, myUid).filter(n => {
       if (n.targetUid === myUid) return true;
       if (n.targetEmail === myEmail) return true;
       if (Array.isArray(n.targetRoles)) {
@@ -196,7 +215,6 @@ async function markNotifRead(id) {
   if (target) {
     target.readBy = target.readBy || [];
     if (!target.readBy.includes(myUid)) target.readBy.push(myUid);
-    target.read = true;
     await dbSaveSetting('notifications', allNotifs);
   }
 
@@ -213,7 +231,6 @@ async function markAllNotificationsRead() {
 
   allNotifs.forEach(n => {
     if (myIds.has(n.id)) {
-      n.read = true;
       n.readBy = n.readBy || [];
       if (!n.readBy.includes(myUid)) n.readBy.push(myUid);
     }
@@ -229,9 +246,17 @@ async function markAllNotificationsRead() {
 /* ==================== DELETE ==================== */
 async function deleteNotif(id, event) {
   if (event) event.stopPropagation();
+  const myUid = getNotificationUserId();
+  if (!myUid) return;
   const current = await dbGetSetting('notifications');
   const allNotifs = Array.isArray(current) ? current : (current?.value || []);
-  await dbSaveSetting('notifications', allNotifs.filter(n => n.id !== id));
+  allNotifs.forEach(n => {
+    if (n.id === id) {
+      n.hiddenFrom = n.hiddenFrom || [];
+      if (!n.hiddenFrom.includes(myUid)) n.hiddenFrom.push(myUid);
+    }
+  });
+  await dbSaveSetting('notifications', allNotifs);
   NOTIF_STATE.notifications = NOTIF_STATE.notifications.filter(n => n.id !== id);
   renderNotifications();
   updateNotifBadge();
@@ -239,10 +264,18 @@ async function deleteNotif(id, event) {
 
 async function clearAllNotifications() {
   if (!confirm('Clear all your visible notifications?')) return;
+  const myUid = getNotificationUserId();
+  if (!myUid) return;
   const current = await dbGetSetting('notifications');
   const allNotifs = Array.isArray(current) ? current : (current?.value || []);
   const myIds = new Set(NOTIF_STATE.notifications.map(n => n.id));
-  await dbSaveSetting('notifications', allNotifs.filter(n => !myIds.has(n.id)));
+  allNotifs.forEach(n => {
+    if (myIds.has(n.id)) {
+      n.hiddenFrom = n.hiddenFrom || [];
+      if (!n.hiddenFrom.includes(myUid)) n.hiddenFrom.push(myUid);
+    }
+  });
+  await dbSaveSetting('notifications', allNotifs);
   NOTIF_STATE.notifications = [];
   renderNotifications();
   updateNotifBadge();

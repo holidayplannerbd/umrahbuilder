@@ -58,6 +58,18 @@ async function loadTeamMembers() {
       });
       if (list.length) {
         TEAM_MEMBERS = list;
+        const needsAssignment = (STORE.followups || []).filter(f => !hasEligibleLeadOwner(f));
+        if (needsAssignment.length) {
+          for (const f of needsAssignment) {
+            const assignedTo = autoAssignLead();
+            if (assignedTo) {
+              f.assignedTo = assignedTo;
+              f.updatedAt = Date.now();
+              await dbSave(STORES.followups, f);
+            }
+          }
+          STORE.followups = await dbGetAll(STORES.followups);
+        }
         if ($('page-followups')?.classList.contains('act')) renderFollowups();
       }
     }
@@ -419,7 +431,7 @@ function exportLeadReportCsv() {
 function openFollowSetup(editId = null, presetStatus = null) {
   const teamSelect = $('followAssigned');
   if (teamSelect) {
-    teamSelect.innerHTML = '<option value="">-- Unassigned --</option>' +
+    teamSelect.innerHTML = '<option value="">-- Select Member --</option>' +
       TEAM_MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
   }
 
@@ -465,7 +477,7 @@ function openFollowSetup(editId = null, presetStatus = null) {
       $('followNextAction').value = f.nextAction || '';
       $('followRequirements').value = f.travelRequirements || '';
 
-      if ($('followAssigned')) $('followAssigned').value = f.assignedTo || '';
+      if ($('followAssigned')) $('followAssigned').value = hasEligibleLeadOwner(f) ? f.assignedTo : (autoAssignLead() || '');
       if ($('followSource')) $('followSource').value = f.source || '';
       if ($('followLostReason')) $('followLostReason').value = f.lostReason || '';
       if ($('followTags')) $('followTags').value = (f.tags || []).join(', ');
@@ -481,7 +493,7 @@ function openFollowSetup(editId = null, presetStatus = null) {
     setVal('followPriority', 'warm');
     setVal('followStatus', presetStatus || 'new');
     setVal('followService', '');
-    if ($('followAssigned')) $('followAssigned').value = '';
+    if ($('followAssigned')) $('followAssigned').value = autoAssignLead() || '';
     if ($('followSource')) $('followSource').value = '';
     if ($('followLostReason')) $('followLostReason').value = '';
   }
@@ -507,13 +519,14 @@ async function saveFollowSetup() {
   if (!name) { setError('followName', 'Name required'); err = true; }
   if (!phone) { setError('followPhone', 'Phone required'); err = true; }
   if (!date) { setError('followDate', 'Date required'); err = true; }
+  if (!assignedTo) { setError('followAssigned', 'Assigned member required'); err = true; }
   if (openLead && !nextDate) { setError('followNextDate', 'Next deadline required'); err = true; }
   if (openLead && !nextTime) { setError('followTime', 'Next action time required'); err = true; }
   if (openLead && !nextAction) { setError('followNextAction', 'Next action required'); err = true; }
   if (status === 'lost' && !strVal('followLostReason')) { setError('followLostReason', 'Lost reason required'); err = true; }
   if (err) { toast('Fill required fields', 'error'); return; }
 
-  if (openLead && !assignedTo) assignedTo = autoAssignLead();
+  if (!assignedTo) assignedTo = autoAssignLead();
 
   if (!editId) {
     const dup = STORE.followups.find(f =>
@@ -606,11 +619,11 @@ async function saveFollowSetup() {
 
 /* ==================== HELPERS ==================== */
 function getAssignedName(uid) {
-  if (!uid) return 'Unassigned';
+  if (!uid) return 'Assignment required';
   const m = TEAM_MEMBERS.find(x => String(x.id) === String(uid));
   const profile = window.__userProfiles?.[uid];
-  if (String(profile?.role || '').toLowerCase() === 'accountant') return 'Unassigned';
-  return m?.name || 'Unknown';
+  if (String(profile?.role || '').toLowerCase() === 'accountant') return 'Assignment required';
+  return m?.name || 'Assignment required';
 }
 
 function getAssignedPhoto(uid) {
@@ -1053,7 +1066,6 @@ function renderControlSummary() {
     counts[status] = (counts[status] || 0) + 1;
   });
   const hot = leads.filter(f => ['hot', 'high'].includes(f.priority)).length;
-  const unassigned = leads.filter(f => isLeadOpen(f) && !hasEligibleLeadOwner(f)).length;
   const overdue = leads.filter(isFollowupOverdue).length;
   const confirmedStatuses = ['Confirmed', 'Paid', 'Visa Processing', 'Ticketed', 'Completed'];
   const bookings = (STORE.packages || []).filter(p => confirmedStatuses.includes(p.status));
@@ -1068,7 +1080,6 @@ function renderControlSummary() {
     ['Won', counts.won, '#22c55e'],
     ['Lost / Hold', counts.lost + (counts.hold || 0), '#ef4444'],
     ['Hot', hot, '#dc2626'],
-    ['Unassigned', unassigned, '#64748b'],
     ['Overdue', overdue, '#b91c1c'],
     ['Bookings', bookings.length, '#16a34a'],
     ['Profit', fmt(profit), '#059669']
@@ -1083,20 +1094,6 @@ function renderControlSummary() {
     <div class="fk-accountability">
       <div class="fk-accountability-head"><b>Owner Sales Control Room</b><span>Staff accountability & overdue control</span></div>
       <div class="fk-workload-grid">
-      ${(() => {
-        const unassigned = leads.filter(f => isLeadOpen(f) && !hasEligibleLeadOwner(f));
-        const overdue = unassigned.filter(isFollowupOverdue).length;
-        return `<div class="fk-workload-card">
-          <div class="fk-workload-avatar" style="background:var(--red-bg);color:var(--red)">!</div>
-          <div class="fk-workload-main">
-            <div class="fk-workload-name">Unassigned</div>
-            <div class="fk-workload-meta">
-              <span><b>${unassigned.length}</b> open</span>
-              <span><b>${overdue}</b> overdue</span>
-            </div>
-          </div>
-        </div>`;
-      })()}
       ${TEAM_MEMBERS.map(m => {
         const owned = leads.filter(f => String(f.assignedTo || '') === String(m.id));
         const open = owned.filter(isLeadOpen);
@@ -1455,33 +1452,70 @@ function renderPackageFollowTab() {
   if (!el) return;
 
   const todayStr = today();
-  const due = STORE.packages.filter(p =>
-    p.followupDate && p.followupDate <= todayStr &&
-    !['Confirmed', 'Paid', 'Travelled', 'Completed', 'Cancelled'].includes(p.status)
-  ).sort((a, b) => (a.followupDate || '').localeCompare(b.followupDate || ''));
+  const inactiveStatuses = ['Confirmed', 'Paid', 'Travelled', 'Completed', 'Cancelled'];
+  const followups = (STORE.packages || []).filter(p =>
+    p.status === 'Follow-up' ||
+    (p.followupDate && !inactiveStatuses.includes(p.status))
+  ).map(p => ({
+    ...p,
+    effectiveFollowupDate: p.followupDate || todayStr
+  })).sort((a, b) => {
+    if (a.effectiveFollowupDate !== b.effectiveFollowupDate) {
+      return a.effectiveFollowupDate.localeCompare(b.effectiveFollowupDate);
+    }
+    return String(b.updatedAt || b.createdAt || 0).localeCompare(String(a.updatedAt || a.createdAt || 0));
+  });
 
-  if (!due.length) {
-    el.innerHTML = '<div class="empty"><div class="ic">🔔</div><div class="tx">No pending package follow-ups</div></div>';
+  const overdue = followups.filter(p => p.effectiveFollowupDate < todayStr);
+  const todayItems = followups.filter(p => p.effectiveFollowupDate === todayStr);
+  const upcoming = followups.filter(p => p.effectiveFollowupDate > todayStr);
+  const statusFollowups = followups.filter(p => p.status === 'Follow-up');
+
+  if (!followups.length) {
+    el.innerHTML = `
+      <div class="package-follow-empty">
+        <div class="package-follow-empty-icon">📦</div>
+        <h3>No package follow-ups yet</h3>
+        <p>Set package status to <b>Follow-up</b> to add it here automatically.</p>
+      </div>`;
     return;
   }
 
-  el.innerHTML = due.map(p => {
+  el.innerHTML = `
+    <div class="package-follow-overview">
+      <div class="package-follow-stat purple"><div class="stat-icon">📦</div><div><b>${followups.length}</b><span>All Follow-ups</span></div></div>
+      <div class="package-follow-stat red"><div class="stat-icon">⚠️</div><div><b>${overdue.length}</b><span>Overdue</span></div></div>
+      <div class="package-follow-stat amber"><div class="stat-icon">🔥</div><div><b>${todayItems.length}</b><span>Today</span></div></div>
+      <div class="package-follow-stat green"><div class="stat-icon">🗓️</div><div><b>${upcoming.length}</b><span>Upcoming</span></div></div>
+      <div class="package-follow-stat blue"><div class="stat-icon">🎯</div><div><b>${statusFollowups.length}</b><span>Status: Follow-up</span></div></div>
+    </div>
+    <div class="package-follow-list">
+      ${followups.map(p => {
     const cls = (p.status || 'draft').toLowerCase().replace(/\s+/g, '-');
-    const isOverdue = p.followupDate < todayStr;
-    return `<div class="followup-row ${isOverdue ? 'overdue' : 'today'}" onclick="viewPackage(${p.id})">
-      <div class="followup-icon" style="background:linear-gradient(135deg,#a855f7,#9333ea)">📦</div>
-      <div class="followup-info">
-        <h4>${esc(p.name) || 'Untitled'}</h4>
-        <div class="meta">
+    const isOverdue = p.effectiveFollowupDate < todayStr;
+    const isToday = p.effectiveFollowupDate === todayStr;
+    const stateLabel = isOverdue ? 'Overdue' : isToday ? 'Today' : 'Upcoming';
+    const stateClass = isOverdue ? 'overdue' : isToday ? 'today' : 'upcoming';
+    return `<div class="package-follow-card ${stateClass}" onclick="viewPackage(${p.id})">
+      <div class="package-follow-card-icon">📦</div>
+      <div class="package-follow-card-main">
+        <div class="package-follow-card-head">
+          <h4>${esc(p.name) || 'Untitled Package'}</h4>
+          <span class="package-follow-state ${stateClass}">${isOverdue ? '⚠️' : isToday ? '🔥' : '🗓️'} ${stateLabel}</span>
+        </div>
+        <div class="package-follow-meta">
           <span>👤 ${esc(p.customerName) || '—'}</span>
           <span>📞 ${esc(p.customerPhone) || '—'}</span>
-          <span style="color:${isOverdue ? 'var(--red)' : 'var(--purple)'};font-weight:700">🔔 ${p.followupDate}</span>
+          <span>🗓️ ${esc(p.effectiveFollowupDate)}</span>
         </div>
       </div>
-      <span class="pkg-row-badge ${cls}">${esc(p.status || 'Draft')}</span>
-      <span class="pkg-row-price">${fmt(p.grandTotal)}</span>
+      <div class="package-follow-card-side">
+        <span class="pkg-row-badge ${cls}">${esc(p.status || 'Draft')}</span>
+        <strong>${fmt(p.grandTotal)}</strong>
+      </div>
     </div>`;
-  }).join('');
+      }).join('')}
+    </div>`;
 }
 
 /* ==================== QUICK CONTACT ==================== */

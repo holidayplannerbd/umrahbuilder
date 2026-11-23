@@ -1059,6 +1059,14 @@ function getInvoicePackageItemNames(items, category) {
 
 function buildPackageInvoiceRows(customer, packages) {
   const rows = [];
+  let hasPassengerName = false;
+  const addRow = row => {
+    rows.push({
+      ...row,
+      name: hasPassengerName ? '' : (row.name || customer.customerName || '')
+    });
+    if (!hasPassengerName && (row.name || customer.customerName)) hasPassengerName = true;
+  };
   const categories = [
     { label: 'Hotel', amount: 'hotelCost', items: pkg => [...(pkg.makkahHotels || []), ...(pkg.madinahHotels || [])] },
     { label: 'Flight', amount: 'flightCost', items: pkg => pkg.flights || [] },
@@ -1075,7 +1083,7 @@ function buildPackageInvoiceRows(customer, packages) {
       const items = category.items(pkg);
       componentTotal += amount;
       if (amount || items.length) {
-        rows.push({
+        addRow({
           type: 'package',
           name: customer.customerName || '',
           ref: `${pkg.name || 'Package'} · ${category.label}`,
@@ -1094,7 +1102,7 @@ function buildPackageInvoiceRows(customer, packages) {
         Number(pkg.markupAmount || 0) ? `Markup ${fmt(pkg.markupAmount)}` : '',
         Number(pkg.discountAmount || 0) ? `Discount -${fmt(pkg.discountAmount)}` : ''
       ].filter(Boolean).join(', ');
-      rows.push({
+      addRow({
         type: 'package',
         name: customer.customerName || '',
         ref: `${pkg.name || 'Package'} · Adjustments`,
@@ -1106,7 +1114,7 @@ function buildPackageInvoiceRows(customer, packages) {
 
     if (!categories.some(category => Number(pkg[category.amount] || 0) || category.items(pkg).length) &&
         Math.abs(adjustment) <= 0.01) {
-      rows.push({
+      addRow({
         type: 'package',
         name: customer.customerName || '',
         ref: pkg.name || 'Package',
@@ -1185,6 +1193,8 @@ function openCreateInvoiceModal(existing) {
   $('invCustomerName').value = d.customerName || '';
   $('invServiceType').value = d.serviceType || '';
   $('invIssuedBy').value = d.issuedBy || window.__cachedSettings?.userName || '';
+  if ($('invPreparedBy')) $('invPreparedBy').value = d.preparedBy || d.issuedBy || window.__cachedSettings?.userName || '';
+  if ($('invCheckedBy')) $('invCheckedBy').value = d.checkedBy || '';
   if ($('invClientRef')) $('invClientRef').value = d.clientRef || '';
   if ($('invPaid')) $('invPaid').value = '';
   if ($('invPaymentMethod')) $('invPaymentMethod').value = d.paymentMethod || 'Cash';
@@ -1341,6 +1351,8 @@ async function saveAndPrintInvoice() {
   const usedTypes = [...new Set(rows.map(r => INVOICE_ITEM_TYPES[r.type]?.label || r.type))];
   const serviceType = $('invServiceType').value.trim() || usedTypes.join(', ');
   const issuedBy = $('invIssuedBy').value || 'Agent';
+  const preparedBy = $('invPreparedBy')?.value.trim() || '';
+  const checkedBy = $('invCheckedBy')?.value.trim() || '';
   const clientRef = $('invClientRef')?.value.trim() || '';
   const rawPaidNow = $('invPaid')?.value.trim() || '';
   const paidNow = rawPaidNow ? Number(rawPaidNow) : 0;
@@ -1457,7 +1469,7 @@ async function saveAndPrintInvoice() {
       : (invoiceCustomerState.packageIds || []);
     const amountInWords = numberToWords(Math.round(total)) + ' TAKA ONLY';
     const data = {
-      invoiceNo, date, customerId, packageIds, customerName, serviceType, issuedBy, clientRef,
+      invoiceNo, date, customerId, packageIds, customerName, serviceType, issuedBy, preparedBy, checkedBy, clientRef,
       rows, total, paid, due: Math.max(0, total - paid), amountInWords,
       paymentMethod: paidNow > 0 ? ($('invPaymentMethod')?.value || 'Cash') : (existing?.invoiceData?.paymentMethod || ''),
       lastPaymentAmount: paidNow,
@@ -1563,6 +1575,15 @@ function buildInvoiceHtml(data, options = {}) {
     const cfg = INVOICE_ITEM_TYPES[t];
     const fields = cfg.fields;
     const subtotal = groups[t].reduce((s, r) => s + (Number(r.amount) || 0), 0);
+    const nameFieldIndex = fields.findIndex(f => f.key === 'name');
+    const rowNames = groups[t].map(r => String(r.name || '').trim());
+    const firstName = rowNames.find(name => name) || '';
+    const mergedNameRowspan = nameFieldIndex >= 0 &&
+      rowNames.length > 1 &&
+      firstName &&
+      rowNames.every(name => !name || name === firstName)
+      ? rowNames.length
+      : 0;
     return `
       <div style="font-size:12px; font-weight:bold; margin:10px 0 4px; text-transform:uppercase;">${cfg.label} Details</div>
       <table style="width:100%; border-collapse:collapse; margin-bottom:6px;">
@@ -1573,9 +1594,15 @@ function buildInvoiceHtml(data, options = {}) {
           </tr>
         </thead>
         <tbody>
-          ${groups[t].map(r => `
+          ${groups[t].map((r, rowIndex) => `
             <tr>
-              ${fields.map(f => `<td style="${cell}">${esc(r[f.key] || '')}</td>`).join('')}
+              ${fields.map(f => {
+                if (mergedNameRowspan > 0 && f.key === 'name') {
+                  if (rowIndex > 0) return '';
+                  return `<td rowspan="${mergedNameRowspan}" style="${cell} text-align:center; vertical-align:middle; font-weight:bold;">${esc(r[f.key] || '')}</td>`;
+                }
+                return `<td style="${cell}">${esc(r[f.key] || '')}</td>`;
+              }).join('')}
               <td style="${cell} text-align:right;">${nfmt(r.amount)}</td>
             </tr>
           `).join('')}
@@ -1635,12 +1662,21 @@ function buildInvoiceHtml(data, options = {}) {
         </div>
       </div>
 
-      <div style="display:flex; justify-content:space-between; margin-top:50px; font-size:12px; padding:0 20px;">
-        <div style="text-align:center;"><div style="border-top:1px solid #000; width:150px; margin-bottom:5px;"></div>Prepared By</div>
-        <div style="text-align:center;"><div style="border-top:1px solid #000; width:150px; margin-bottom:5px;"></div>Checked By</div>
-        <div style="text-align:center; position:relative;">
-          <div style="position:absolute; top:-40px; right:10px; width:80px; height:80px; border:2px solid #4a8ae6; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#4a8ae6; font-weight:900; font-size:10px; transform:rotate(-15deg); opacity:0.5; text-align:center;">HOLIDAY<br>PLANNER</div>
-          <div style="border-top:1px solid #000; width:150px; margin-bottom:5px;"></div>Authorized Signature
+      <div style="display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); align-items:end; gap:30px; margin-top:58px; font-size:12px; padding:0 20px;">
+        <div style="height:48px; text-align:center; display:flex; flex-direction:column; justify-content:flex-end;">
+          <div style="height:18px; font-size:13px; font-weight:bold; line-height:18px;">${esc(data.preparedBy || '')}</div>
+          <div style="border-top:1px solid #000; width:150px; margin:0 auto 5px;"></div>
+          <div>Prepared By</div>
+        </div>
+        <div style="height:48px; text-align:center; display:flex; flex-direction:column; justify-content:flex-end;">
+          <div style="height:18px; font-size:13px; font-weight:bold; line-height:18px;">${esc(data.checkedBy || '')}</div>
+          <div style="border-top:1px solid #000; width:150px; margin:0 auto 5px;"></div>
+          <div>Checked By</div>
+        </div>
+        <div style="height:48px; text-align:center; position:relative; display:flex; flex-direction:column; justify-content:flex-end;">
+          <div style="position:absolute; top:-4px; left:50%; width:72px; height:72px; margin-left:-36px; border:2px solid #000; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#000; font-family:'Arial Narrow',Arial,sans-serif; font-weight:900; font-size:10px; line-height:1.05; letter-spacing:-0.2px; transform:rotate(-15deg); text-align:center;">HOLIDAY<br>PLANNER</div>
+          <div style="border-top:1px solid #000; width:150px; margin:0 auto 5px;"></div>
+          <div>Authorized Signature</div>
         </div>
       </div>
 

@@ -140,8 +140,9 @@ function updateSidebarBadges() {
 
   const todayStr = today();
   const duePkg = STORE.packages.filter(p =>
-    p.followupDate && p.followupDate <= todayStr &&
-    !['Confirmed','Paid','Travelled','Completed','Cancelled'].includes(p.status)
+    p.status === 'Follow-up' ||
+    (p.followupDate && p.followupDate <= todayStr &&
+      !['Confirmed','Paid','Travelled','Completed','Cancelled'].includes(p.status))
   ).length;
   const dueLead = STORE.followups.filter(f => {
     const deadline = f.nextDate || f.date;
