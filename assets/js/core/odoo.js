@@ -40,6 +40,10 @@ async function callOdooFunction(name, data = {}) {
 async function syncOdooAfterSave(functionName, data, recordLabel) {
   try {
     const result = await callOdooFunction(functionName, data);
+    if (result?.skipped) {
+      toast(`${recordLabel} saved in Umrah Builder, but not synced to Odoo: ${result.reason}`, 'warning');
+      return null;
+    }
     toast(`✅ ${recordLabel} synced to Odoo`, 'success');
     return result;
   } catch (error) {
@@ -90,18 +94,19 @@ function setOdooSelectOptions(elementId, values, placeholder, selectedValue = ''
 }
 
 function applySavedOdooSettings() {
-  if (!savedOdooSettings || !odooCatalog) return;
+  if (!odooCatalog) return;
+  const settings = savedOdooSettings || {};
   setOdooSelectOptions(
     'odooProductId',
     odooCatalog.products,
     'Select service product',
-    savedOdooSettings.productId
+    settings.productId
   );
   setOdooSelectOptions(
     'odooSalesJournalId',
     odooCatalog.journals.filter(journal => journal.type === 'sale'),
     'Select sales journal',
-    savedOdooSettings.salesJournalId
+    settings.salesJournalId
   );
   ODOO_PAYMENT_METHODS.forEach(([method, elementId]) => {
     const journals = odooCatalog.journals.filter(journal => ['bank', 'cash'].includes(journal.type));
@@ -109,9 +114,23 @@ function applySavedOdooSettings() {
       elementId,
       journals,
       'Select payment journal',
-      savedOdooSettings.paymentJournals?.[method]
+      settings.paymentJournals?.[method]
     );
   });
+}
+
+function getUnmappedOdooPaymentMethods(paymentJournals = {}) {
+  return ODOO_PAYMENT_METHODS
+    .map(([method]) => method)
+    .filter(method => !paymentJournals[method]);
+}
+
+function getOdooMappingStatus(unmappedMethods) {
+  if (!unmappedMethods.length) return 'Odoo sales and payment mappings saved.';
+  if (unmappedMethods.length === ODOO_PAYMENT_METHODS.length) {
+    return 'Sales mapping saved. Customer payment sync is off until payment journals are configured.';
+  }
+  return `Sales mapping saved. These payment methods will not sync until mapped: ${unmappedMethods.join(', ')}.`;
 }
 
 async function loadOdooIntegrationSettings() {
@@ -124,9 +143,10 @@ async function loadOdooIntegrationSettings() {
     savedOdooSettings = await callOdooFunction('getOdooSettings');
     if (odooCatalog) applySavedOdooSettings();
     if (savedOdooSettings.connected) {
-      setOdooStatus('Odoo mapping saved. Test the connection to load current product/journal options.');
+      const unmapped = getUnmappedOdooPaymentMethods(savedOdooSettings.paymentJournals);
+      setOdooStatus(getOdooMappingStatus(unmapped));
     } else {
-      setOdooStatus('Configure the Odoo service product and journals to enable sync.');
+      setOdooStatus('Configure the Odoo service product and sales journal to enable sync.');
     }
   } catch (error) {
     setOdooStatus(`Odoo Worker is not ready: ${error.message}`, true);
@@ -172,8 +192,10 @@ async function saveOdooIntegrationSettings() {
       paymentJournals,
       connected: true
     };
-    setOdooStatus('Odoo mappings saved.');
-    toast('✅ Odoo mappings saved');
+    const unmapped = getUnmappedOdooPaymentMethods(paymentJournals);
+    const message = getOdooMappingStatus(unmapped);
+    setOdooStatus(message);
+    toast(`✅ ${message}`);
   } catch (error) {
     console.error('Saving Odoo mappings failed:', error);
     setOdooStatus(`Could not save Odoo mappings: ${error.message}`, true);

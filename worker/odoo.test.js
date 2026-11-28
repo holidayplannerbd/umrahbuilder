@@ -3,6 +3,32 @@ const assert = require('node:assert/strict');
 const odoo = require('./odoo');
 const { _private } = odoo;
 
+function memoryDb(initial = {}) {
+  return {
+    records: initial,
+    collection(name) {
+      return {
+        doc(id) {
+          const key = String(id);
+          return {
+            async get() {
+              const collection = initial[name] || {};
+              const exists = Object.prototype.hasOwnProperty.call(collection, key);
+              return { id: key, exists, data: () => collection[key] };
+            },
+            async set(value, options = {}) {
+              if (!initial[name]) initial[name] = {};
+              initial[name][key] = options.merge
+                ? { ...(initial[name][key] || {}), ...value }
+                : value;
+            }
+          };
+        }
+      };
+    }
+  };
+}
+
 test('Odoo JSON-2 client sends the API key only to the configured HTTPS host', async () => {
   const originalFetch = global.fetch;
   let captured;
@@ -92,4 +118,138 @@ test('Odoo link status reports whether an app payment is already synced', async 
     ),
     /valid Odoo record type/
   );
+});
+
+test('Odoo settings can save Sales mappings without payment journals', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } }
+  });
+  const request = {
+    auth: { uid: 'user-1' },
+    data: {
+      productId: '10',
+      salesJournalId: '20',
+      paymentJournals: { Cash: '', 'Bank Transfer': '' }
+    }
+  };
+
+  assert.deepEqual(await odoo.saveSettings(request, { db }), { saved: true });
+  const settings = await odoo.getSettings(request, { db });
+  assert.equal(settings.connected, true);
+  assert.deepEqual(settings.paymentJournals, {});
+});
+
+test('Vendor sync creates an Odoo supplier contact with its contact details', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    vendors: {
+      '42': {
+        name: 'Makkah Hotel Partner',
+        type: 'hotel',
+        contact: 'Vendor Contact',
+        phone: '+8801700000000',
+        email: 'vendor@example.com',
+        address: 'Dhaka',
+        notes: 'Preferred hotel supplier'
+      }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const method = url.split('/').pop();
+    const body = JSON.parse(options.body);
+    requests.push({ method, body });
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') return new Response('77', { status: 200 });
+    throw new Error(`Unexpected Odoo method: ${method}`);
+  };
+
+  try {
+    const result = await odoo.syncVendor(
+      { auth: { uid: 'user-1' }, data: { vendorId: '42' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const values = requests.find(request => request.method === 'create').body.vals;
+
+    assert.deepEqual(result, { partnerId: 77 });
+    assert.equal(values.name, 'Makkah Hotel Partner');
+    assert.equal(values.is_company, true);
+    assert.equal(values.supplier_rank, 1);
+    assert.equal(values.phone, '+8801700000000');
+    assert.equal(values.email, 'vendor@example.com');
+    assert.equal(values.street, 'Dhaka');
+    assert.match(values.comment, /Contact person: Vendor Contact/);
+    assert.match(values.comment, /Vendor type: hotel/);
+    assert.equal(db.records.integrationLinks.partner_vendor_42.partnerId, 77);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Customer sync carries passport, nationality, and national ID into Odoo contact notes', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    customers: {
+      '21': {
+        customerName: 'Test Customer',
+        phone: '+8801800000000',
+        passport: 'P1234567',
+        nationality: 'Bangladeshi',
+        nid: '1234567890'
+      }
+    }
+  });
+  const originalFetch = global.fetch;
+  let createdValues;
+  global.fetch = async (url, options) => {
+    const method = url.split('/').pop();
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') {
+      createdValues = JSON.parse(options.body).vals;
+      return new Response('78', { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo method: ${method}`);
+  };
+
+  try {
+    await odoo.syncContact(
+      { auth: { uid: 'user-1' }, data: { customerId: '21' } },
+      { db, apiKey: 'test-secret' }
+    );
+    assert.equal(createdValues.customer_rank, 1);
+    assert.match(createdValues.comment, /Passport: P1234567/);
+    assert.match(createdValues.comment, /Nationality: Bangladeshi/);
+    assert.match(createdValues.comment, /National ID: 1234567890/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Payment sync clearly skips methods without an Odoo journal mapping', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    customers: {
+      '21': {
+        payments: [{ id: 'payment-1', amount: 100, method: 'Cash' }]
+      }
+    }
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => {
+    throw new Error('Odoo must not be called for an unmapped payment method');
+  };
+
+  try {
+    const result = await odoo.syncPayment(
+      { auth: { uid: 'user-1' }, data: { customerId: '21', paymentId: 'payment-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    assert.deepEqual(result, {
+      skipped: true,
+      reason: 'No Odoo journal is mapped for Cash payments.'
+    });
+  } finally {
+    global.fetch = originalFetch;
+  }
 });

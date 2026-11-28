@@ -311,6 +311,7 @@ async function saveVendorSetup() {
       updatedAt: Date.now()
     };
     await dbSave(STORES.vendors, data);
+    await syncOdooAfterSave('syncOdooVendor', { vendorId: String(data.id) }, 'Vendor');
     STORE.vendors = await dbGetAll(STORES.vendors);
 
     /* Auto-link vendor hotel items to master hotels */

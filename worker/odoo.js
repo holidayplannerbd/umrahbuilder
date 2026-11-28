@@ -104,15 +104,28 @@ async function ensurePartner(db, client, source, kind, sourceId) {
   const link = await readLink(db, `partner_${kind}`, sourceId);
   const values = {
     name: String(source.customerName || source.name || 'Umrah customer').trim(),
-    is_company: false
+    is_company: kind === 'vendor'
   };
+  if (kind === 'vendor') values.supplier_rank = 1;
+  if (kind === 'customer' || kind === 'package') values.customer_rank = 1;
   const phone = String(source.phone || '').trim();
   const email = String(source.email || '').trim();
   const address = String(source.address || '').trim();
   if (phone) values.phone = phone;
   if (email) values.email = email;
   if (address) values.street = address;
-  if (source.notes) values.comment = String(source.notes).slice(0, 2000);
+  const details = [];
+  if (source.notes) details.push(`Notes: ${String(source.notes).trim()}`);
+  if (kind === 'customer') {
+    if (source.passport) details.push(`Passport: ${String(source.passport).trim()}`);
+    if (source.nationality) details.push(`Nationality: ${String(source.nationality).trim()}`);
+    if (source.nid) details.push(`National ID: ${String(source.nid).trim()}`);
+  }
+  if (kind === 'vendor') {
+    if (source.contact) details.push(`Contact person: ${String(source.contact).trim()}`);
+    if (source.type) details.push(`Vendor type: ${String(source.type).trim()}`);
+  }
+  if (details.length) values.comment = details.join('\n').slice(0, 2000);
 
   if (link.partnerId) {
     await client.call('res.partner', 'write', { ids: [link.partnerId], vals: values });
@@ -422,7 +435,13 @@ async function paymentSyncRecord(db, client, settings, customerId, paymentId) {
     return { paymentId: link.paymentId, alreadySynced: true };
   }
 
-  const journalId = Number(settings.paymentJournals?.[payment.method]);
+  const journalId = Number(settings.paymentJournals?.[payment.method]) || 0;
+  if (!journalId) {
+    return {
+      skipped: true,
+      reason: `No Odoo journal is mapped for ${payment.method || 'this'} payments.`
+    };
+  }
   const journal = await assertBdtJournal(client, journalId);
   const methodLineId = idValue(journal.inbound_payment_method_line_ids?.[0]);
   if (!methodLineId) throw new Error(`Odoo journal "${journal.name}" has no inbound payment method configured.`);
@@ -487,9 +506,7 @@ exports.getSettings = async (request, { db }) => {
     productId: settings.productId || '',
     salesJournalId: settings.salesJournalId || '',
     paymentJournals: settings.paymentJournals || {},
-    connected: Boolean(settings.productId
-      && settings.salesJournalId
-      && PAYMENT_METHODS.every(method => settings.paymentJournals?.[method]))
+    connected: Boolean(settings.productId && settings.salesJournalId)
   };
 };
 
@@ -518,7 +535,9 @@ exports.saveSettings = async (request, { db }) => {
   if (!Number.isInteger(salesJournalId) || salesJournalId <= 0) throw new Error('Select an Odoo sales journal.');
   const paymentJournals = {};
   for (const method of PAYMENT_METHODS) {
-    const journalId = Number(data.paymentJournals?.[method]);
+    const rawJournalId = data.paymentJournals?.[method];
+    if (rawJournalId === undefined || rawJournalId === null || rawJournalId === '') continue;
+    const journalId = Number(rawJournalId);
     if (!Number.isInteger(journalId) || journalId <= 0) {
       throw new Error(`Select an Odoo journal for ${method} payments.`);
     }
@@ -589,6 +608,19 @@ exports.syncContact = async (request, context) => {
   const settings = await readSettings(db);
   const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
   const partnerId = await ensurePartner(db, client, snapshot.data(), 'customer', customerId);
+  return { partnerId };
+};
+
+exports.syncVendor = async (request, context) => {
+  const { db } = context;
+  await requireRole(db, request, ['admin', 'accountant']);
+  const vendorId = String(request.data?.vendorId || '');
+  if (!vendorId) throw new Error('Vendor ID is required.');
+  const snapshot = await db.collection('vendors').doc(vendorId).get();
+  if (!snapshot.exists) throw new Error('Vendor record was not found.');
+  const settings = await readSettings(db);
+  const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
+  const partnerId = await ensurePartner(db, client, snapshot.data(), 'vendor', vendorId);
   return { partnerId };
 };
 
