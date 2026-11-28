@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "umrahbuilder-odoo",
+  "main": "index.mjs",
+  "compatibility_date": "2025-03-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "kv_namespaces": [
+    {
+      "binding": "ODOO_DATA",
+      "id": "ea8b87c304774c90af8e1e0dc4f47414"
+    }
+  ],
+  "vars": {
+    "FIREBASE_PROJECT_ID": "umrah-package-builder"
+  }
+}

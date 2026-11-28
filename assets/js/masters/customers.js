@@ -62,6 +62,7 @@ async function saveCustomerSetup() {
       updatedAt: Date.now()
     };
     await dbSave(STORES.customers, data);
+    await syncOdooAfterSave('syncOdooContact', { customerId: String(data.id) }, 'Customer');
     STORE.customers = await dbGetAll(STORES.customers);
     hideLoading();
     closeModal('customerSetupModal');
@@ -162,6 +163,9 @@ function viewCustomer(id) {
     (p.customerPhone && p.customerPhone === c.phone)
   );
   const payments = c.payments || [];
+  const canSyncOdooPayment = ['admin', 'accountant'].includes(
+    String(window.currentUserRole || '').toLowerCase()
+  );
 
   const pkgList = pkgs.length ? pkgs.map(p => {
     const pkgPaid = getPackageAdvance(p) + payments.filter(pm => pm.packageId === p.id).reduce((s, pm) => s + Math.max(0, Number(pm.amount || 0)), 0);
@@ -182,6 +186,7 @@ function viewCustomer(id) {
           <div class="date">${esc(pm.date) || '—'}</div>
         </div>
         <div class="amt">+ ${fmt(pm.amount)}</div>
+        ${canSyncOdooPayment ? `<button class="btn btn-xs btn-ghost" title="Retry Odoo sync" onclick="event.stopPropagation();retryOdooPaymentSync(${esc(JSON.stringify(String(c.id)))}, ${esc(JSON.stringify(String(pm.id)))})">↻</button>` : ''}
         <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation();deletePayment(${c.id}, '${pm.id}')">✕</button>
       </div>
     `).join('')

@@ -132,6 +132,7 @@ function deletePackage(id) {
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
   confirmDelete(`Delete package "${p.name}"?`, async () => {
+    if (await isOdooRecordLinked('package', id, 'Package')) return;
     const idx = STORE.packages.findIndex(x => x.id === id);
     if (idx < 0) return;
     STORE.packages.splice(idx, 1);

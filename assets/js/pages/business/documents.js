@@ -494,6 +494,7 @@ async function deleteDocument(id) {
   }
 
   confirmDelete(`Delete "${d.title}"?`, async () => {
+    if (d.invoiceData && await isOdooRecordLinked('invoice', id, 'Invoice')) return;
     docsCache = docsCache.filter(x => x.id !== id);
     await saveDocs();
     document.getElementById('docViewModal')?.remove();

@@ -1502,6 +1502,17 @@ async function saveAndPrintInvoice() {
       docsCache.push(record);
     }
     await saveDocs();
+    const syncedInvoice = await syncOdooAfterSave(
+      'syncOdooInvoice',
+      { invoiceId: String(record.id) },
+      'Invoice'
+    );
+    if (paidNow > 0 && syncedInvoice && customerId) {
+      await syncOdooAfterSave('syncOdooPayment', {
+        customerId: String(customerId),
+        paymentId: String(paymentId)
+      }, 'Invoice payment');
+    }
     $('invId').value = record.id;
     $('invPaymentId').value = '';
     $('invPaid').value = '';

@@ -627,6 +627,30 @@ Cancellation within 24 hours: No refund</textarea></div>
             </div>
           </div>
         </div>
+        <div class="section" id="odooIntegrationSection">
+          <div class="section-header"><div class="left"><div class="num">ERP</div><h3>🔗 Odoo Integration</h3></div></div>
+          <div class="section-body">
+            <p style="font-size:12px;color:var(--text-2);line-height:1.7">Odoo 20. API key Cloudflare Worker secret-এ রাখতে হবে—এখানে বা ওয়েবসাইটের কোডে নয়। Connect করলে Odoo service product ও accounting journal বেছে নিন। Follow-up lead auto-sync হবে; পুরনো lead edit করে manual sync করা যাবে। Customer, package quotation, app-এ saved invoice এবং customer payment-ও sync হবে।</p>
+            <div id="odooIntegrationStatus" role="status" style="margin:10px 0;color:var(--text-2);font-size:12px">Odoo connection not checked.</div>
+            <button class="btn btn-secondary btn-sm" onclick="testOdooConnection()">🔌 Test connection & load Odoo options</button>
+            <div class="grid-2" style="margin-top:14px">
+              <div class="field"><label>Odoo service product</label><select id="odooProductId"><option value="">Connect to load products</option></select></div>
+              <div class="field"><label>Sales journal (quotation/invoice)</label><select id="odooSalesJournalId"><option value="">Connect to load journals</option></select></div>
+            </div>
+            <div style="font-weight:700;font-size:12px;margin:12px 0 8px">Customer payment journals</div>
+            <div class="grid-2">
+              <div class="field"><label>Cash</label><select id="odooPayJournalCash"></select></div>
+              <div class="field"><label>Bank Transfer</label><select id="odooPayJournalBankTransfer"></select></div>
+              <div class="field"><label>bKash</label><select id="odooPayJournalBkash"></select></div>
+              <div class="field"><label>Nagad</label><select id="odooPayJournalNagad"></select></div>
+              <div class="field"><label>Rocket</label><select id="odooPayJournalRocket"></select></div>
+              <div class="field"><label>Cheque</label><select id="odooPayJournalCheque"></select></div>
+              <div class="field"><label>Other</label><select id="odooPayJournalOther"></select></div>
+            </div>
+            <div style="font-size:11px;color:var(--text-3);line-height:1.6;margin:8px 0 12px">Automatic invoice posting and payment reconciliation are enabled. Select the correct BDT journals and a service product with the right income account and taxes. Test on a draft/test record before production use.</div>
+            <button class="btn btn-primary btn-sm" onclick="saveOdooIntegrationSettings()">💾 Save Odoo mapping</button>
+          </div>
+        </div>
         <div class="section"><div class="section-header"><div class="left"><div class="num">10</div><h3>👥 Staff Management (Admin Only)</h3></div><button class="btn btn-primary btn-sm" onclick="openAddStaffModal()">➕ Add Staff</button></div>
           <div class="section-body">
             <div style="padding:14px;background:linear-gradient(135deg,var(--primary-bg),var(--card));border-radius:10px;border-left:3px solid var(--primary);margin-bottom:16px;font-size:12.5px;line-height:1.7"><b>💡 Staff Account:</b><br>• Staff <b>Documents ও Reports</b> দেখতে পারবে<br>• Follow-ups, Performance ও Accounts Accountant/Staff-এর জন্য বন্ধ<br>• Staff Create/Delete শুধু আপনি (Admin) করতে পারবেন<br>• Staff Email + Password দিয়ে Login করবে</div>
@@ -1567,7 +1591,7 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="field" style="grid-column:1/-1" id="followLostReasonWrap"><label>❌ Lost Reason</label><select id="followLostReason"><option value="">-- Not Lost --</option></select></div>
       </div>
     </div>
-    <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('followSetupModal')">Cancel</button><button class="btn btn-primary" onclick="saveFollowSetup()">💾 Save</button></div></div>
+    <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="syncCurrentFollowupToOdoo()">🔄 Sync to Odoo</button><button class="btn btn-secondary" onclick="closeModal('followSetupModal')">Cancel</button><button class="btn btn-primary" onclick="saveFollowSetup()">💾 Save</button></div></div>
   </div>
 </div>
 
@@ -1965,6 +1989,7 @@ Cancellation within 24 hours: No refund</textarea></div>
 <script src="assets/js/core/config.js"></script>
 <script src="assets/js/core/helpers.js"></script>
 <script src="assets/js/core/database.js"></script>
+<script src="assets/js/core/odoo.js"></script>
 <script src="assets/js/core/state.js"></script>
 <script src="assets/js/core/theme.js"></script>
 <script src="assets/js/core/roles.js"></script>

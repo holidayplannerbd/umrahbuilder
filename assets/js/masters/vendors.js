@@ -1164,6 +1164,12 @@ async function savePayment() {
     item.payments.push(payment);
     item.updatedAt = Date.now();
     await dbSave(storeName, item);
+    if (targetType === 'customer') {
+      await syncOdooAfterSave('syncOdooPayment', {
+        customerId: String(targetId),
+        paymentId: String(payment.id)
+      }, 'Customer payment');
+    }
 
     if (targetType === 'customer') STORE.customers = await dbGetAll(STORES.customers);
     else STORE.vendors = await dbGetAll(STORES.vendors);
@@ -1202,7 +1208,7 @@ async function savePayment() {
     if (typeof renderAccounts === 'function') await renderAccounts();
     if (targetType === 'vendor' && typeof renderReports === 'function') renderReports();
     
-    toast('✅ Payment saved & synced');
+    toast('✅ Payment saved');
   } catch (e) {
     hideLoading();
     toast('Failed: ' + e.message, 'error');
@@ -1211,6 +1217,7 @@ async function savePayment() {
 
 async function deletePayment(customerId, paymentId) {
   confirmDelete('Delete this payment?', async () => {
+    if (await isOdooRecordLinked('payment', paymentId, 'Customer payment')) return;
     const c = STORE.customers.find(x => x.id === customerId);
     if (!c) return;
     c.payments = (c.payments || []).filter(p => p.id !== paymentId);

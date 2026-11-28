@@ -26,6 +26,15 @@ function isFollowupOverdue(f) {
   return isLeadOpen(f) && deadline && deadline < today();
 }
 
+async function syncCurrentFollowupToOdoo() {
+  const leadId = strVal('followEditId');
+  if (!leadId) {
+    toast('Save this follow-up before syncing it to Odoo.', 'error');
+    return;
+  }
+  await syncOdooAfterSave('syncOdooLead', { leadId: String(leadId) }, 'CRM lead');
+}
+
 function hasEligibleLeadOwner(f) {
   return TEAM_MEMBERS.some(member => String(member.id) === String(f.assignedTo || ''));
 }
@@ -595,6 +604,7 @@ async function saveFollowSetup() {
     };
 
     await dbSave(STORES.followups, data);
+    await syncOdooAfterSave('syncOdooLead', { leadId: String(data.id) }, 'CRM lead');
     STORE.followups = await dbGetAll(STORES.followups);
     hideLoading();
     closeModal('followSetupModal');
