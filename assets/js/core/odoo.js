@@ -1,13 +1,3 @@
-const ODOO_PAYMENT_METHODS = [
-  ['Cash', 'odooPayJournalCash'],
-  ['Bank Transfer', 'odooPayJournalBankTransfer'],
-  ['bKash', 'odooPayJournalBkash'],
-  ['Nagad', 'odooPayJournalNagad'],
-  ['Rocket', 'odooPayJournalRocket'],
-  ['Cheque', 'odooPayJournalCheque'],
-  ['Other', 'odooPayJournalOther']
-];
-
 let odooCatalog = null;
 let savedOdooSettings = null;
 
@@ -51,13 +41,6 @@ async function syncOdooAfterSave(functionName, data, recordLabel) {
     toast(`Saved in Umrah Builder, but Odoo sync failed: ${error.message}`, 'error');
     return null;
   }
-}
-
-async function retryOdooPaymentSync(customerId, paymentId) {
-  return syncOdooAfterSave('syncOdooPayment', {
-    customerId: String(customerId),
-    paymentId: String(paymentId)
-  }, 'Customer payment');
 }
 
 async function isOdooRecordLinked(kind, id, label) {
@@ -108,29 +91,6 @@ function applySavedOdooSettings() {
     'Select sales journal',
     settings.salesJournalId
   );
-  ODOO_PAYMENT_METHODS.forEach(([method, elementId]) => {
-    const journals = odooCatalog.journals.filter(journal => ['bank', 'cash'].includes(journal.type));
-    setOdooSelectOptions(
-      elementId,
-      journals,
-      'Select payment journal',
-      settings.paymentJournals?.[method]
-    );
-  });
-}
-
-function getUnmappedOdooPaymentMethods(paymentJournals = {}) {
-  return ODOO_PAYMENT_METHODS
-    .map(([method]) => method)
-    .filter(method => !paymentJournals[method]);
-}
-
-function getOdooMappingStatus(unmappedMethods) {
-  if (!unmappedMethods.length) return 'Odoo sales and payment mappings saved.';
-  if (unmappedMethods.length === ODOO_PAYMENT_METHODS.length) {
-    return 'Sales mapping saved. Customer payment sync is off until payment journals are configured.';
-  }
-  return `Sales mapping saved. These payment methods will not sync until mapped: ${unmappedMethods.join(', ')}.`;
 }
 
 async function syncAllOdooCustomers() {
@@ -224,8 +184,7 @@ async function loadOdooIntegrationSettings() {
     savedOdooSettings = await callOdooFunction('getOdooSettings');
     if (odooCatalog) applySavedOdooSettings();
     if (savedOdooSettings.connected) {
-      const unmapped = getUnmappedOdooPaymentMethods(savedOdooSettings.paymentJournals);
-      setOdooStatus(getOdooMappingStatus(unmapped));
+      setOdooStatus('Odoo sales mapping is configured. Customer payments stay in Umrah Builder.');
     } else {
       setOdooStatus('Configure the Odoo service product and sales journal to enable sync.');
     }
@@ -235,7 +194,7 @@ async function loadOdooIntegrationSettings() {
 }
 
 async function testOdooConnection() {
-  setOdooStatus('Connecting to Odoo and loading products/journals…');
+  setOdooStatus('Connecting to Odoo and loading products/sales journals…');
   try {
     const connection = await callOdooFunction('testOdooConnection');
     const catalog = await callOdooFunction('getOdooCatalog');
@@ -244,7 +203,7 @@ async function testOdooConnection() {
       journals: catalog.journals || []
     };
     applySavedOdooSettings();
-    setOdooStatus(`Connected to ${connection.version}; loaded ${odooCatalog.products.length} service products and ${odooCatalog.journals.length} journals.`);
+    setOdooStatus(`Connected to ${connection.version}; loaded ${odooCatalog.products.length} service products and ${odooCatalog.journals.length} sales journals.`);
   } catch (error) {
     console.error('Odoo connection test failed:', error);
     setOdooStatus(`Connection failed: ${error.message}`, true);
@@ -287,24 +246,17 @@ async function saveOdooIntegrationSettings() {
     toast('Only Admin can configure Odoo integration.', 'error');
     return;
   }
-  const paymentJournals = {};
-  ODOO_PAYMENT_METHODS.forEach(([method, elementId]) => {
-    paymentJournals[method] = $(elementId)?.value || '';
-  });
   try {
     await callOdooFunction('saveOdooSettings', {
       productId: $('odooProductId')?.value || '',
-      salesJournalId: $('odooSalesJournalId')?.value || '',
-      paymentJournals
+      salesJournalId: $('odooSalesJournalId')?.value || ''
     });
     savedOdooSettings = {
       productId: $('odooProductId').value,
       salesJournalId: $('odooSalesJournalId').value,
-      paymentJournals,
       connected: true
     };
-    const unmapped = getUnmappedOdooPaymentMethods(paymentJournals);
-    const message = getOdooMappingStatus(unmapped);
+    const message = 'Sales mapping saved. Customer payments stay in Umrah Builder.';
     setOdooStatus(message);
     toast(`✅ ${message}`);
   } catch (error) {

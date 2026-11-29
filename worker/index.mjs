@@ -16,8 +16,7 @@ const routes = {
   syncAllOdooVendors: odoo.syncAllVendors,
   syncOdooLead: odoo.syncLead,
   syncOdooPackage: odoo.syncPackage,
-  syncOdooInvoice: odoo.syncInvoice,
-  syncOdooPayment: odoo.syncPayment
+  syncOdooInvoice: odoo.syncInvoice
 };
 
 function decodeBase64Url(value) {

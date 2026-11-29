@@ -8,7 +8,6 @@ class OdooError extends Error {
 }
 
 const ODOO_URL = 'https://holiday-planner.odoo.com';
-const PAYMENT_METHODS = ['Cash', 'Bank Transfer', 'bKash', 'Nagad', 'Rocket', 'Cheque', 'Other'];
 
 function requireUid(request) {
   if (!request.auth) throw new OdooError('unauthenticated', 'Please sign in first.');
@@ -340,172 +339,16 @@ async function syncOdooInvoiceRecord(db, client, settings, invoice) {
   return { invoiceId: invoiceRecordId, alreadySynced: false };
 }
 
-async function findInvoiceForPayment(db, client, customer, payment) {
-  if (payment.invoiceId) {
-    const link = await readLink(db, 'invoice', payment.invoiceId);
-    if (link.invoiceId) return Number(link.invoiceId);
-  }
-
-  if (payment.packageId) {
-    const docs = await getDocumentList(db);
-    const invoice = docs
-      .filter(item => item.invoiceData
-        && String(item.invoiceData.customerId || '') === String(customer.id)
-        && (item.invoiceData.packageIds || []).some(id => String(id) === String(payment.packageId)))
-      .sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0))[0];
-    if (invoice) {
-      const link = await readLink(db, 'invoice', invoice.id);
-      if (link.invoiceId) return Number(link.invoiceId);
-    }
-  }
-  return null;
-}
-
-async function reconcilePayment(client, invoiceId, paymentId) {
-  const invoiceRows = await client.call('account.move', 'read', {
-    ids: [invoiceId],
-    fields: ['state', 'amount_residual', 'line_ids']
-  });
-  const invoice = invoiceRows?.[0];
-  if (!invoice || invoice.state !== 'posted') throw new Error('Linked Odoo invoice is not posted; payment cannot be reconciled.');
-  const residual = safeNumber(invoice.amount_residual, 'Odoo invoice balance');
-  if (residual <= 0) throw new Error('Linked Odoo invoice is already fully paid.');
-
-  const paymentRows = await client.call('account.payment', 'read', {
-    ids: [paymentId],
-    fields: ['state', 'move_id']
-  });
-  const payment = paymentRows?.[0];
-  if (!payment || !['paid', 'reconciled'].includes(payment.state)) {
-    throw new Error('Odoo payment was not posted successfully.');
-  }
-  const paymentMoveId = idValue(payment.move_id);
-  if (!paymentMoveId) throw new Error('Odoo payment has no accounting move to reconcile.');
-
-  const [invoiceLines, paymentLines] = await Promise.all([
-    client.call('account.move.line', 'search_read', {
-      domain: [['move_id', '=', invoiceId], ['display_type', '=', 'payment_term'], ['reconciled', '=', false]],
-      fields: ['id', 'account_id', 'amount_residual'],
-      limit: 50
-    }),
-    client.call('account.move.line', 'search_read', {
-      domain: [['move_id', '=', paymentMoveId], ['display_type', '=', 'payment_term'], ['reconciled', '=', false]],
-      fields: ['id', 'account_id', 'amount_residual'],
-      limit: 50
-    })
-  ]);
-  if (!paymentLines.length || !invoiceLines.length) return;
-  const paymentAccountIds = new Set(paymentLines.map(line => idValue(line.account_id)));
-  const invoiceLineIds = invoiceLines
-    .filter(line => paymentAccountIds.has(idValue(line.account_id)))
-    .map(line => Number(line.id));
-  const invoiceAccounts = new Set(invoiceLines.map(line => idValue(line.account_id)));
-  const paymentLineIds = paymentLines
-    .filter(line => invoiceAccounts.has(idValue(line.account_id)))
-    .map(line => Number(line.id));
-  const lineIds = [...new Set([...invoiceLineIds, ...paymentLineIds])];
-  if (lineIds.length < 2) throw new Error('Could not match the Odoo invoice and payment receivable accounts.');
-  await client.call('account.move.line', 'reconcile', { ids: lineIds });
-}
-
-async function paymentSyncRecord(db, client, settings, customerId, paymentId) {
-  const customerSnapshot = await db.collection('customers').doc(String(customerId)).get();
-  if (!customerSnapshot.exists) throw new Error('Customer record was not found.');
-  const customer = { ...customerSnapshot.data(), id: customerSnapshot.id };
-  const payment = (customer.payments || []).find(item => String(item.id) === String(paymentId));
-  if (!payment) throw new Error('Customer payment was not found.');
-  const amount = safeNumber(payment.amount, 'Payment amount');
-  if (!amount) throw new Error('Payment amount must be greater than zero.');
-  const paymentHash = hash({
-    customerId,
-    amount,
-    date: payment.date || '',
-    method: payment.method || '',
-    reference: payment.reference || '',
-    notes: payment.notes || '',
-    packageId: payment.packageId || '',
-    invoiceId: payment.invoiceId || ''
-  });
-
-  const link = await readLink(db, 'payment', paymentId);
-  if (link.paymentId) {
-    if (link.hash !== paymentHash) {
-      throw new Error('This Odoo payment is already posted. Correct it in Odoo instead of editing the app payment.');
-    }
-    return { paymentId: link.paymentId, alreadySynced: true };
-  }
-
-  const journalId = Number(settings.paymentJournals?.[payment.method]) || 0;
-  if (!journalId) {
-    return {
-      skipped: true,
-      reason: `No Odoo journal is mapped for ${payment.method || 'this'} payments.`
-    };
-  }
-  const journal = await assertBdtJournal(client, journalId);
-  const methodLineId = idValue(journal.inbound_payment_method_line_ids?.[0]);
-  if (!methodLineId) throw new Error(`Odoo journal "${journal.name}" has no inbound payment method configured.`);
-  const partnerId = await ensurePartner(db, client, customer, 'customer', customerId);
-  const invoiceId = await findInvoiceForPayment(db, client, customer, payment);
-  if (invoiceId) {
-    const invoices = await client.call('account.move', 'read', {
-      ids: [invoiceId],
-      fields: ['state', 'amount_residual', 'partner_id']
-    });
-    const invoice = invoices?.[0];
-    if (!invoice || invoice.state !== 'posted') throw new Error('Linked Odoo invoice is not posted.');
-    if (idValue(invoice.partner_id) !== partnerId) throw new Error('Payment customer does not match the Odoo invoice customer.');
-    if (amount > safeNumber(invoice.amount_residual, 'Odoo invoice balance') + 0.01) {
-      throw new Error('Payment is greater than the outstanding Odoo invoice balance.');
-    }
-  }
-
-  const reference = `UmrahBuilder payment ${String(paymentId).slice(0, 100)}`;
-  const existing = await client.call('account.payment', 'search_read', {
-    domain: [['memo', '=', reference]],
-    fields: ['id', 'state', 'amount', 'partner_id'],
-    limit: 1
-  });
-  let odooPaymentId;
-  if (existing.length) {
-    odooPaymentId = Number(existing[0].id);
-    if (Math.abs(Number(existing[0].amount) - amount) > 0.01
-      || idValue(existing[0].partner_id) !== partnerId) {
-      throw new Error('A different Odoo payment already uses this integration reference. Review it in Odoo before retrying.');
-    }
-    if (!['paid', 'reconciled'].includes(existing[0].state)) {
-      await client.call('account.payment', 'action_post', { ids: [odooPaymentId] });
-    }
-  } else {
-    odooPaymentId = Number(await client.call('account.payment', 'create', {
-      vals_list: [{
-        payment_type: 'inbound',
-        partner_type: 'customer',
-        partner_id: partnerId,
-        amount,
-        date: payment.date,
-        journal_id: journalId,
-        payment_method_line_id: methodLineId,
-        memo: reference
-      }]
-    }));
-    if (!Number.isInteger(odooPaymentId) || odooPaymentId <= 0) throw new Error('Odoo did not return a payment ID.');
-    await client.call('account.payment', 'action_post', { ids: [odooPaymentId] });
-  }
-
-  if (invoiceId) await reconcilePayment(client, invoiceId, odooPaymentId);
-  await writeLink(db, 'payment', paymentId, { paymentId: odooPaymentId, invoiceId, hash: paymentHash });
-  return { paymentId: odooPaymentId, invoiceId, alreadySynced: false };
-}
-
 exports.getSettings = async (request, { db }) => {
   await requireRole(db, request, ['admin']);
   const settings = await readSettings(db);
+  if (settings.paymentJournals && Object.keys(settings.paymentJournals).length) {
+    await db.collection('integrationSettings').doc('odoo').set({ paymentJournals: {} }, { merge: true });
+  }
   return {
     baseUrl: ODOO_URL,
     productId: settings.productId || '',
     salesJournalId: settings.salesJournalId || '',
-    paymentJournals: settings.paymentJournals || {},
     connected: Boolean(settings.productId && settings.salesJournalId)
   };
 };
@@ -533,21 +376,11 @@ exports.saveSettings = async (request, { db }) => {
   const salesJournalId = Number(data.salesJournalId);
   if (!Number.isInteger(productId) || productId <= 0) throw new Error('Select an Odoo service product.');
   if (!Number.isInteger(salesJournalId) || salesJournalId <= 0) throw new Error('Select an Odoo sales journal.');
-  const paymentJournals = {};
-  for (const method of PAYMENT_METHODS) {
-    const rawJournalId = data.paymentJournals?.[method];
-    if (rawJournalId === undefined || rawJournalId === null || rawJournalId === '') continue;
-    const journalId = Number(rawJournalId);
-    if (!Number.isInteger(journalId) || journalId <= 0) {
-      throw new Error(`Select an Odoo journal for ${method} payments.`);
-    }
-    paymentJournals[method] = journalId;
-  }
   await db.collection('integrationSettings').doc('odoo').set({
     baseUrl: ODOO_URL,
     productId,
     salesJournalId,
-    paymentJournals,
+    paymentJournals: {},
     updatedAt: Date.now(),
     updatedBy: request.auth.uid
   }, { merge: true });
@@ -589,7 +422,7 @@ exports.getCatalog = async (request, context) => {
       order: 'name'
     }),
     client.call('account.journal', 'search_read', {
-      domain: [['type', 'in', ['sale', 'bank', 'cash']], ['active', '=', true]],
+      domain: [['type', '=', 'sale'], ['active', '=', true]],
       fields: ['id', 'name', 'type', 'code', 'currency_id', 'company_id'],
       limit: 200,
       order: 'name'
@@ -885,20 +718,8 @@ exports.syncInvoice = async (request, context) => {
   return syncOdooInvoiceRecord(db, client, settings, invoice);
 };
 
-exports.syncPayment = async (request, context) => {
-  const { db } = context;
-  await requireRole(db, request, ['admin', 'accountant']);
-  const customerId = String(request.data?.customerId || '');
-  const paymentId = String(request.data?.paymentId || '');
-  if (!customerId || !paymentId) throw new Error('Customer ID and payment ID are required.');
-  const settings = await readSettings(db);
-  const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
-  return paymentSyncRecord(db, client, settings, customerId, paymentId);
-};
-
 exports._private = {
   OdooError,
-  PAYMENT_METHODS,
   idValue,
   safeNumber,
   linkDocId,

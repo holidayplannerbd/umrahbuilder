@@ -34,14 +34,13 @@ Copy the Worker URL printed by Wrangler (for example, `https://umrahbuilder-odoo
 
 Sign in as the app Admin, open **Settings → Odoo Integration**, and:
 
-1. Test the connection and load the available Odoo service products and journals.
+1. Test the connection and load the available Odoo service products and Sales journals.
 2. Select an active service product with the intended income account and BDT sales taxes.
 3. Select a BDT Sales journal.
-4. Optionally map each customer-payment method to its correct BDT Cash/Bank journal. Unmapped payment methods remain in Umrah Builder and are not synced.
-5. Save the mapping. The service product and Sales journal are required; payment-journal mappings are optional.
+4. Save the mapping. The service product and Sales journal are required.
 
 To sync the vendors already stored in Umrah Builder, open Settings → Odoo Integration and select **Sync existing vendors to Odoo**. The operation creates or updates Odoo supplier contacts and safely reports duplicates or individual errors.
 
-Only records saved or updated after deployment are synced; historical data is not bulk-imported. Customers sync as Odoo customer contacts, vendors as supplier contacts, and follow-ups as CRM leads. Packages sync as quotations (confirmed package statuses confirm the Odoo sales order), and app invoices are posted in Odoo. Customer payments are synced only when their payment method has a journal mapping; otherwise the payment remains in Umrah Builder with an explicit skipped-sync notice. Mapped payments are reconciled when they match a posted invoice; an unmatched payment is posted as a customer advance.
+Only records saved or updated after deployment are synced; historical data is not bulk-imported. Customers sync as Odoo customer contacts, vendors as supplier contacts, and follow-ups sync to Odoo CRM when saved. Packages sync as quotations (confirmed package statuses confirm the Odoo sales order), and app invoices are posted in Odoo. Customer and vendor payment records remain in Umrah Builder; no payment or bank journals are configured or synced.
 
-If a customer-payment sync fails after the app saves the payment, open that customer's payment list and select **Retry Odoo sync**. The retry uses the same payment ID, so already-synced payments are not duplicated. The app also prevents deleting synced packages, invoices, or customer payments; cancel or reverse them in Odoo first.
+The app prevents deleting linked packages, invoices, or customer payments; cancel or reverse linked accounting records in Odoo first.

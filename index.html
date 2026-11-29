@@ -630,24 +630,14 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="section" id="odooIntegrationSection">
           <div class="section-header"><div class="left"><div class="num">ERP</div><h3>🔗 Odoo Integration</h3></div></div>
           <div class="section-body">
-            <p style="font-size:12px;color:var(--text-2);line-height:1.7">Odoo 20. API key Cloudflare Worker secret-এ রাখতে হবে—এখানে বা ওয়েবসাইটের কোডে নয়। Customer ও vendor contacts, follow-up leads, packages/quotations এবং saved invoices sync হবে। Choose an Odoo service product and Sales journal. Payment syncing is optional; only methods with a mapped journal sync, while unmapped payments stay in Umrah Builder.</p>
+            <p style="font-size:12px;color:var(--text-2);line-height:1.7">Odoo 20. API key Cloudflare Worker secret-এ রাখতে হবে—এখানে বা ওয়েবসাইটের কোডে নয়। Customer ও vendor contacts, follow-up leads, packages/quotations এবং saved invoices sync হবে। Choose an Odoo service product and Sales journal. Customer payments and bank/payment journals are not synced; payment records stay in Umrah Builder.</p>
             <div id="odooIntegrationStatus" role="status" style="margin:10px 0;color:var(--text-2);font-size:12px">Odoo connection not checked.</div>
             <button class="btn btn-secondary btn-sm" onclick="testOdooConnection()">🔌 Test connection & load Odoo options</button>
             <div class="grid-2" style="margin-top:14px">
               <div class="field"><label>Odoo service product</label><select id="odooProductId"><option value="">Connect to load products</option></select></div>
               <div class="field"><label>Sales journal (quotation/invoice)</label><select id="odooSalesJournalId"><option value="">Connect to load journals</option></select></div>
             </div>
-            <div style="font-weight:700;font-size:12px;margin:12px 0 8px">Customer payment journals</div>
-            <div class="grid-2">
-              <div class="field"><label>Cash</label><select id="odooPayJournalCash"></select></div>
-              <div class="field"><label>Bank Transfer</label><select id="odooPayJournalBankTransfer"></select></div>
-              <div class="field"><label>bKash</label><select id="odooPayJournalBkash"></select></div>
-              <div class="field"><label>Nagad</label><select id="odooPayJournalNagad"></select></div>
-              <div class="field"><label>Rocket</label><select id="odooPayJournalRocket"></select></div>
-              <div class="field"><label>Cheque</label><select id="odooPayJournalCheque"></select></div>
-              <div class="field"><label>Other</label><select id="odooPayJournalOther"></select></div>
-            </div>
-            <div style="font-size:11px;color:var(--text-3);line-height:1.6;margin:8px 0 12px">Payment journals are optional. Unmapped payment methods will not sync. Select a service product with the right income account and BDT taxes, and map only the payment journals you use. Test with a controlled record before production use.</div>
+            <div style="font-size:11px;color:var(--text-3);line-height:1.6;margin:8px 0 12px">Select a service product with the right income account and BDT taxes. Customer payments remain in Umrah Builder; no bank/payment journals are used for sync.</div>
             <button class="btn btn-primary btn-sm" onclick="saveOdooIntegrationSettings()">💾 Save Odoo mapping</button>
             <button class="btn btn-secondary btn-sm" style="margin-left:8px" onclick="syncAllOdooCustomers()">👥 Sync existing customers to Odoo</button>
             <button class="btn btn-secondary btn-sm" style="margin-left:8px" onclick="syncAllOdooVendors()">🏢 Sync existing vendors to Odoo</button>

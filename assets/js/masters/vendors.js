@@ -1165,13 +1165,6 @@ async function savePayment() {
     item.payments.push(payment);
     item.updatedAt = Date.now();
     await dbSave(storeName, item);
-    if (targetType === 'customer') {
-      await syncOdooAfterSave('syncOdooPayment', {
-        customerId: String(targetId),
-        paymentId: String(payment.id)
-      }, 'Customer payment');
-    }
-
     if (targetType === 'customer') STORE.customers = await dbGetAll(STORES.customers);
     else STORE.vendors = await dbGetAll(STORES.vendors);
 
