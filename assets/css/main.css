@@ -1457,6 +1457,11 @@ body.dark .quick-card { background: linear-gradient(135deg, #2a1a0a, #1f1408); }
   background: var(--red-bg);
   color: var(--red-dark);
 }
+.odoo-status-card.is-success {
+  border-color: rgba(16, 185, 129, .28);
+  background: var(--green-bg);
+  color: var(--green-dark);
+}
 .odoo-status-icon {
   width: 32px;
   height: 32px;
@@ -1472,6 +1477,10 @@ body.dark .quick-card { background: linear-gradient(135deg, #2a1a0a, #1f1408); }
 .odoo-status-card.is-error .odoo-status-icon {
   background: rgba(239, 68, 68, .1);
   color: var(--red);
+}
+.odoo-status-card.is-success .odoo-status-icon {
+  background: rgba(16, 185, 129, .12);
+  color: var(--green-dark);
 }
 .odoo-status-copy { min-width: 0; overflow-wrap: anywhere; }
 .odoo-status-copy > span:last-child { display: block; line-height: 1.55; }

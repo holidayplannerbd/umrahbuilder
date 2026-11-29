@@ -73,14 +73,15 @@ async function isOdooRecordLinked(kind, id, label) {
   }
 }
 
-function setOdooStatus(message, isError = false) {
+function setOdooStatus(message, isError = false, isSuccess = false) {
   const element = $('odooIntegrationStatus');
   if (!element) return;
   const text = $('odooIntegrationStatusText') || element;
   const icon = $('odooIntegrationStatusIcon');
   text.textContent = message;
   element.classList.toggle('is-error', isError);
-  if (icon) icon.textContent = isError ? '!' : 'i';
+  element.classList.toggle('is-success', isSuccess && !isError);
+  if (icon) icon.textContent = isError ? '!' : isSuccess ? '✓' : 'i';
 }
 
 function setOdooSyncProgress({
@@ -344,7 +345,7 @@ async function syncAllOdooData() {
       skipped: resultCounts.skipped,
       failed
     });
-    setOdooStatus(`${summary}${details}`, issues.length > 0);
+    setOdooStatus(`${summary}${details}`, failed > 0, failed === 0);
     toast(`${summary}${details}`, failed ? 'error' : resultCounts.skipped ? 'warning' : 'success');
   } catch (error) {
     console.error('Could not load Builder data for Odoo sync:', error);
