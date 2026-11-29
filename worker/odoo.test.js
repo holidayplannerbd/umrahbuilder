@@ -237,6 +237,44 @@ test('Existing vendor bulk sync creates each named vendor as an Odoo supplier', 
   }
 });
 
+test('Existing vendor bulk sync accepts the live app vendor list', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } }
+  });
+  const originalFetch = global.fetch;
+  let createCount = 0;
+  global.fetch = async (url, options) => {
+    const method = url.split('/').pop();
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') {
+      createCount++;
+      return new Response(String(200 + createCount), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo method: ${method}`);
+  };
+
+  try {
+    const result = await odoo.syncAllVendors(
+      {
+        auth: { uid: 'user-1' },
+        data: {
+          vendors: [
+            { id: '51', name: 'Live Vendor A', phone: '+8801700000051' },
+            { id: '52', name: 'Live Vendor B', email: 'vendorb@example.com' }
+          ]
+        }
+      },
+      { db, apiKey: 'test-secret' }
+    );
+    assert.equal(result.total, 2);
+    assert.equal(result.synced, 2);
+    assert.equal(db.records.integrationLinks.partner_vendor_51.partnerId, 201);
+    assert.equal(db.records.integrationLinks.partner_vendor_52.partnerId, 202);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Customer sync carries passport, nationality, and national ID into Odoo contact notes', async () => {
   const db = memoryDb({
     userProfiles: { 'user-1': { role: 'admin' } },

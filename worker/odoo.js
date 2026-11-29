@@ -629,9 +629,19 @@ exports.syncAllVendors = async (request, context) => {
   await requireRole(db, request, ['admin', 'accountant']);
   const settings = await readSettings(db);
   const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
-  const vendors = typeof db.collection('vendors').list === 'function'
-    ? await db.collection('vendors').list()
-    : [];
+  const suppliedVendors = Array.isArray(request.data?.vendors) ? request.data.vendors : null;
+  let vendors;
+  if (suppliedVendors) {
+    vendors = suppliedVendors.map(vendor => ({
+      id: String(vendor.id || ''),
+      exists: Boolean(vendor?.id),
+      data: () => vendor
+    })).filter(vendor => vendor.exists);
+  } else {
+    vendors = typeof db.collection('vendors').list === 'function'
+      ? await db.collection('vendors').list()
+      : [];
+  }
   const results = [];
   for (const snapshot of vendors) {
     try {

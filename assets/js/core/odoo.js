@@ -176,9 +176,22 @@ async function syncAllOdooVendors() {
     toast('Only Admin can sync existing vendors.', 'error');
     return;
   }
+  if (typeof dbGetAll === 'function') {
+    try {
+      STORE.vendors = await dbGetAll(STORES.vendors);
+    } catch (error) {
+      console.error('Could not refresh the vendor list:', error);
+    }
+  }
+  const vendors = Array.isArray(STORE.vendors) ? STORE.vendors : [];
+  if (!vendors.length) {
+    setOdooStatus('No vendors found in this Umrah Builder account.', true);
+    toast('No vendors found in this account.', 'error');
+    return;
+  }
   setOdooStatus('Syncing existing vendors to Odoo…');
   try {
-    const result = await callOdooFunction('syncAllOdooVendors');
+    const result = await callOdooFunction('syncAllOdooVendors', { vendors });
     setOdooStatus(`Vendor sync complete: ${result.synced} synced, ${result.skipped} skipped, ${result.total} total.`);
     toast(`✅ ${result.synced} vendors synced to Odoo`);
   } catch (error) {
