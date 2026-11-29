@@ -133,6 +133,37 @@ function getOdooMappingStatus(unmappedMethods) {
   return `Sales mapping saved. These payment methods will not sync until mapped: ${unmappedMethods.join(', ')}.`;
 }
 
+async function syncAllOdooCustomers() {
+  if (!isAdmin()) {
+    toast('Only Admin can sync existing customers.', 'error');
+    return;
+  }
+  try {
+    STORE.customers = await dbGetAll(STORES.customers);
+  } catch (error) {
+    console.error('Could not refresh the customer list:', error);
+    setOdooStatus(`Could not load Builder customers: ${error.message}`, true);
+    toast(`Could not load Builder customers: ${error.message}`, 'error');
+    return;
+  }
+  const customers = Array.isArray(STORE.customers) ? STORE.customers : [];
+  if (!customers.length) {
+    setOdooStatus('No customers found in this Umrah Builder account.', true);
+    toast('No customers found in this account.', 'error');
+    return;
+  }
+  setOdooStatus(`Syncing ${customers.length} existing customers to Odoo…`);
+  try {
+    const result = await callOdooFunction('syncAllOdooCustomers', { customers });
+    setOdooStatus(`Customer sync complete: ${result.synced} synced, ${result.skipped} skipped, ${result.total} total.`);
+    toast(`✅ ${result.synced} customers synced to Odoo`);
+  } catch (error) {
+    console.error('Existing customer sync failed:', error);
+    setOdooStatus(`Customer sync failed: ${error.message}`, true);
+    toast(`Customer sync failed: ${error.message}`, 'error');
+  }
+}
+
 async function loadOdooIntegrationSettings() {
   const section = $('odooIntegrationSection');
   if (!isAdmin()) {

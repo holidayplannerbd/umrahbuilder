@@ -611,6 +611,45 @@ exports.syncContact = async (request, context) => {
   return { partnerId };
 };
 
+exports.syncAllCustomers = async (request, context) => {
+  const { db } = context;
+  await requireRole(db, request, ['admin', 'accountant']);
+  const settings = await readSettings(db);
+  const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
+  const suppliedCustomers = Array.isArray(request.data?.customers) ? request.data.customers : null;
+  const customers = suppliedCustomers
+    ? suppliedCustomers.map(customer => ({ ...customer, id: String(customer.id || '') }))
+        .filter(customer => customer.id)
+    : (typeof db.collection('customers').list === 'function'
+      ? await db.collection('customers').list()
+      : []);
+  const results = [];
+  for (const customer of customers) {
+    const customerId = String(customer.id || '');
+    try {
+      const values = typeof customer.data === 'function' ? customer.data() : customer;
+      if (!String(values?.customerName || values?.name || '').trim()) {
+        results.push({ customerId, skipped: true, reason: 'Customer name is missing.' });
+        continue;
+      }
+      const partnerId = await ensurePartner(db, client, values, 'customer', customerId);
+      results.push({ customerId, partnerId });
+    } catch (error) {
+      results.push({
+        customerId,
+        skipped: true,
+        reason: String(error.message || 'Customer sync failed.').slice(0, 500)
+      });
+    }
+  }
+  return {
+    total: results.length,
+    synced: results.filter(result => !result.skipped).length,
+    skipped: results.filter(result => result.skipped).length,
+    results
+  };
+};
+
 exports.syncVendor = async (request, context) => {
   const { db } = context;
   await requireRole(db, request, ['admin', 'accountant']);

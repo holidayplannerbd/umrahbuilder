@@ -204,6 +204,51 @@ test('Vendor sync creates an Odoo supplier contact with its contact details', as
   }
 });
 
+test('Existing customer bulk sync creates customer contacts and is idempotent', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const method = url.split('/').pop();
+    const body = JSON.parse(options.body);
+    requests.push({ method, body });
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') return new Response(String(300 + requests.length), { status: 200 });
+    if (method === 'write') return new Response('true', { status: 200 });
+    throw new Error(`Unexpected Odoo method: ${method}`);
+  };
+  const data = {
+    customers: [
+      { id: '21', customerName: 'Customer One', phone: '+8801800000021', passport: 'P0021' },
+      { id: '22', customerName: 'Customer Two', email: 'two@example.com' }
+    ]
+  };
+
+  try {
+    const result = await odoo.syncAllCustomers(
+      { auth: { uid: 'user-1' }, data },
+      { db, apiKey: 'test-secret' }
+    );
+    const second = await odoo.syncAllCustomers(
+      { auth: { uid: 'user-1' }, data },
+      { db, apiKey: 'test-secret' }
+    );
+
+    assert.equal(result.total, 2);
+    assert.equal(result.synced, 2);
+    assert.equal(result.skipped, 0);
+    assert.equal(second.synced, 2);
+    assert.equal(requests.filter(request => request.method === 'create').length, 2);
+    assert.equal(requests.filter(request => request.method === 'write').length, 2);
+    assert.equal(db.records.integrationLinks.partner_customer_21.partnerId, 302);
+    assert.equal(db.records.integrationLinks.partner_customer_22.partnerId, 304);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Existing vendor bulk sync creates each named vendor as an Odoo supplier', async () => {
   const db = memoryDb({
     userProfiles: { 'user-1': { role: 'admin' } },

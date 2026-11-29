@@ -11,6 +11,7 @@ const routes = {
   testOdooConnection: odoo.testConnection,
   getOdooCatalog: odoo.getCatalog,
   syncOdooContact: odoo.syncContact,
+  syncAllOdooCustomers: odoo.syncAllCustomers,
   syncOdooVendor: odoo.syncVendor,
   syncAllOdooVendors: odoo.syncAllVendors,
   syncOdooLead: odoo.syncLead,
