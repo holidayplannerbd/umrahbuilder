@@ -5,8 +5,6 @@
 const DB_NAME = 'UmrahBuilderPremium';
 const DB_VERSION = 19;
 
-window.ODOO_WORKER_URL = 'https://umrahbuilder-odoo.holidayplanner2017.workers.dev';
-
 const STORES = {
   makkahHotels: 'makkahHotels',
   madinahHotels: 'madinahHotels',

@@ -378,7 +378,6 @@ function deleteVendor(id) {
   const v = STORE.vendors.find(x => x.id === id);
   if (!v) return;
   confirmDelete(`Delete vendor "${v.name}"?`, async () => {
-    if (await isOdooRecordLinked('vendor', id, 'Vendor')) return;
     STORE.vendors = STORE.vendors.filter(x => x.id !== id);
     await dbDelete(STORES.vendors, id);
     STORE.vendors = await dbGetAll(STORES.vendors);
@@ -1211,7 +1210,6 @@ async function savePayment() {
 
 async function deletePayment(customerId, paymentId) {
   confirmDelete('Delete this payment?', async () => {
-    if (await isOdooRecordLinked('payment', paymentId, 'Customer payment')) return;
     const c = STORE.customers.find(x => x.id === customerId);
     if (!c) return;
     c.payments = (c.payments || []).filter(p => p.id !== paymentId);
@@ -1227,7 +1225,6 @@ async function deletePayment(customerId, paymentId) {
 
 async function deleteVendorPayment(vendorId, paymentId) {
   confirmDelete('Delete this vendor payment?', async () => {
-    if (await isOdooRecordLinked('payment', paymentId, 'Vendor payment')) return;
     const v = STORE.vendors.find(x => x.id === vendorId);
     if (!v) return;
     v.payments = (v.payments || []).filter(p => p.id !== paymentId);

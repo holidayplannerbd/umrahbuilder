@@ -133,9 +133,6 @@ async function loadSettingsForm() {
     if (typeof renderAccountInfo === 'function') {
       setTimeout(renderAccountInfo, 100);
     }
-    if (typeof loadOdooIntegrationSettings === 'function') {
-      await loadOdooIntegrationSettings();
-    }
   } catch (e) {
     console.warn('loadSettingsForm error:', e);
   }
