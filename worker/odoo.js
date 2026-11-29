@@ -624,6 +624,40 @@ exports.syncVendor = async (request, context) => {
   return { partnerId };
 };
 
+exports.syncAllVendors = async (request, context) => {
+  const { db } = context;
+  await requireRole(db, request, ['admin', 'accountant']);
+  const settings = await readSettings(db);
+  const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
+  const vendors = typeof db.collection('vendors').list === 'function'
+    ? await db.collection('vendors').list()
+    : [];
+  const results = [];
+  for (const snapshot of vendors) {
+    try {
+      const vendor = snapshot.data();
+      if (!String(vendor?.name || '').trim()) {
+        results.push({ vendorId: snapshot.id, skipped: true, reason: 'Vendor name is missing.' });
+        continue;
+      }
+      const partnerId = await ensurePartner(db, client, vendor, 'vendor', snapshot.id);
+      results.push({ vendorId: snapshot.id, partnerId });
+    } catch (error) {
+      results.push({
+        vendorId: snapshot.id,
+        skipped: true,
+        reason: String(error.message || 'Vendor sync failed.').slice(0, 500)
+      });
+    }
+  }
+  return {
+    total: results.length,
+    synced: results.filter(result => !result.skipped).length,
+    skipped: results.filter(result => result.skipped).length,
+    results
+  };
+};
+
 exports.syncLead = async (request, context) => {
   const { db } = context;
   await requireRole(db, request, ['admin']);

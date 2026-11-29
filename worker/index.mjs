@@ -12,6 +12,7 @@ const routes = {
   getOdooCatalog: odoo.getCatalog,
   syncOdooContact: odoo.syncContact,
   syncOdooVendor: odoo.syncVendor,
+  syncAllOdooVendors: odoo.syncAllVendors,
   syncOdooLead: odoo.syncLead,
   syncOdooPackage: odoo.syncPackage,
   syncOdooInvoice: odoo.syncInvoice,
@@ -106,6 +107,35 @@ function createDb(env, idToken) {
   return {
     collection(name) {
       return {
+        async list() {
+          if (name === 'integrationSettings' || name === 'integrationLinks') {
+            return [];
+          }
+          const records = [];
+          let pageToken = '';
+          do {
+            const url = new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(env.FIREBASE_PROJECT_ID)}/databases/(default)/documents/${encodeURIComponent(name)}`);
+            url.searchParams.set('pageSize', '300');
+            if (pageToken) url.searchParams.set('pageToken', pageToken);
+            const response = await fetch(url.toString(), {
+              headers: { Authorization: `Bearer ${idToken}` }
+            });
+            if (!response.ok) {
+              throw new Error(`Could not list Firebase ${name} records (${response.status}).`);
+            }
+            const payload = await response.json();
+            for (const document of payload.documents || []) {
+              const id = document.name.split('/').pop();
+              records.push({
+                id,
+                exists: true,
+                data: () => decodeFirestoreFields(document.fields || {})
+              });
+            }
+            pageToken = payload.nextPageToken || '';
+          } while (pageToken);
+          return records;
+        },
         doc(id) {
           const documentId = String(id);
           const key = `${name}:${documentId}`;

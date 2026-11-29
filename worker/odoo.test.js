@@ -187,6 +187,56 @@ test('Vendor sync creates an Odoo supplier contact with its contact details', as
   }
 });
 
+test('Existing vendor bulk sync creates each named vendor as an Odoo supplier', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    vendors: {
+      '42': { name: 'Makkah Hotel', phone: '+8801700000000' },
+      '43': { name: 'Dhaka Transport', type: 'transport', email: 'transport@example.com' },
+      '44': { name: '' }
+    }
+  });
+  db.collection = ((originalCollection) => function (name) {
+    const collection = originalCollection.call(db, name);
+    if (name !== 'vendors') return collection;
+    return {
+      ...collection,
+      async list() {
+        return Object.entries(db.records.vendors).map(([id, vendor]) => ({
+          id,
+          exists: true,
+          data: () => vendor
+        }));
+      }
+    };
+  })(db.collection);
+  const originalFetch = global.fetch;
+  let createCount = 0;
+  global.fetch = async (url, options) => {
+    const method = url.split('/').pop();
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') {
+      createCount++;
+      return new Response(String(100 + createCount), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo method: ${method}`);
+  };
+
+  try {
+    const result = await odoo.syncAllVendors(
+      { auth: { uid: 'user-1' }, data: {} },
+      { db, apiKey: 'test-secret' }
+    );
+    assert.equal(result.total, 3);
+    assert.equal(result.synced, 2);
+    assert.equal(result.skipped, 1);
+    assert.equal(db.records.integrationLinks.partner_vendor_42.partnerId, 101);
+    assert.equal(db.records.integrationLinks.partner_vendor_43.partnerId, 102);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Customer sync carries passport, nationality, and national ID into Odoo contact notes', async () => {
   const db = memoryDb({
     userProfiles: { 'user-1': { role: 'admin' } },

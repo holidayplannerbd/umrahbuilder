@@ -171,6 +171,23 @@ async function testOdooConnection() {
   }
 }
 
+async function syncAllOdooVendors() {
+  if (!isAdmin()) {
+    toast('Only Admin can sync existing vendors.', 'error');
+    return;
+  }
+  setOdooStatus('Syncing existing vendors to Odoo…');
+  try {
+    const result = await callOdooFunction('syncAllOdooVendors');
+    setOdooStatus(`Vendor sync complete: ${result.synced} synced, ${result.skipped} skipped, ${result.total} total.`);
+    toast(`✅ ${result.synced} vendors synced to Odoo`);
+  } catch (error) {
+    console.error('Existing vendor sync failed:', error);
+    setOdooStatus(`Vendor sync failed: ${error.message}`, true);
+    toast(`Vendor sync failed: ${error.message}`, 'error');
+  }
+}
+
 async function saveOdooIntegrationSettings() {
   if (!isAdmin()) {
     toast('Only Admin can configure Odoo integration.', 'error');
