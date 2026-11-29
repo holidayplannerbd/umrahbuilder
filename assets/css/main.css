@@ -1352,3 +1352,354 @@ body.dark .quick-card { background: linear-gradient(135deg, #2a1a0a, #1f1408); }
     height: 14px;
   }
 }
+
+/* ============================================================
+   ODOO INTEGRATION
+   ============================================================ */
+#odooIntegrationSection .odoo-section-header {
+  background: linear-gradient(110deg, var(--blue-bg), var(--bg-2) 72%);
+}
+
+#odooIntegrationSection .section-header .num {
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  box-shadow: 0 5px 14px rgba(37, 99, 235, .22);
+}
+
+.odoo-header-tag,
+.odoo-version-tag,
+.odoo-map-heading > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 5px 10px;
+  color: var(--text-2);
+  background: var(--card);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .07em;
+}
+
+.odoo-header-tag { color: var(--blue-dark); }
+.odoo-version-tag { flex: 0 0 auto; letter-spacing: .02em; }
+.odoo-version-tag i,
+.odoo-live-dot {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 3px var(--green-bg);
+}
+.odoo-version-tag i { background: var(--blue); box-shadow: none; }
+
+.odoo-intro-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: linear-gradient(115deg, var(--blue-bg), var(--purple-bg) 70%, var(--card));
+}
+
+.odoo-intro-icon {
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  color: #fff;
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  box-shadow: 0 7px 16px rgba(79, 70, 229, .2);
+  font-size: 23px;
+  font-weight: 800;
+}
+
+.odoo-intro-copy { flex: 1; min-width: 0; }
+.odoo-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--text-3);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: .12em;
+}
+.odoo-intro-copy p,
+.odoo-connect-row p,
+.odoo-map-heading p,
+.odoo-payment-details > p {
+  margin: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.odoo-status-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 18px;
+  padding: 13px 15px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--bg-2);
+  color: var(--text-2);
+  font-size: 12px;
+  transition: border-color .2s, background .2s;
+}
+
+.odoo-status-card.is-error {
+  border-color: rgba(239, 68, 68, .28);
+  background: var(--red-bg);
+  color: var(--red-dark);
+}
+.odoo-status-icon {
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-size: 15px;
+  font-weight: 900;
+}
+.odoo-status-card.is-error .odoo-status-icon {
+  background: rgba(239, 68, 68, .1);
+  color: var(--red);
+}
+.odoo-status-copy { min-width: 0; overflow-wrap: anywhere; }
+.odoo-status-copy > span:last-child { display: block; line-height: 1.55; }
+
+.odoo-progress-card {
+  margin: 0 0 18px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.odoo-progress-card[hidden] { display: none; }
+.odoo-progress-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.odoo-progress-heading h4,
+.odoo-connect-row h4,
+.odoo-map-heading h4 {
+  margin: 0;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+}
+.odoo-progress-heading > strong {
+  color: var(--blue-dark);
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+}
+.odoo-progress-detail {
+  min-height: 18px;
+  margin: 6px 0 12px;
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.odoo-progress-track {
+  height: 9px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--blue-bg);
+}
+.odoo-progress-track > span {
+  display: block;
+  width: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #2563eb, #7c3aed);
+  box-shadow: 0 0 12px rgba(59, 130, 246, .28);
+  transition: width .32s ease;
+}
+.odoo-progress-card.is-preparing .odoo-progress-track > span {
+  width: 34% !important;
+  animation: odoo-progress-pulse 1.1s ease-in-out infinite alternate;
+}
+.odoo-progress-card.is-error .odoo-progress-track > span {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+}
+.odoo-progress-current {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-top: 12px;
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.odoo-progress-card:not(.is-complete):not(.is-error) .odoo-live-dot {
+  animation: odoo-live-pulse 1.2s ease-in-out infinite;
+}
+.odoo-progress-counts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+  margin-top: 15px;
+}
+.odoo-progress-counts > div {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-2);
+}
+.odoo-progress-counts strong {
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.odoo-progress-counts span { color: var(--text-2); font-size: 10px; font-weight: 700; }
+.odoo-count-synced strong { color: var(--green-dark); }
+.odoo-count-skipped strong { color: var(--amber); }
+.odoo-count-failed strong { color: var(--red); }
+
+.odoo-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 0 20px;
+}
+.odoo-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--card);
+}
+.odoo-step > span {
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--blue-bg);
+  color: var(--blue-dark);
+  font-size: 10px;
+  font-weight: 900;
+}
+.odoo-step strong,
+.odoo-step small { display: block; }
+.odoo-step strong { font-size: 11px; }
+.odoo-step small { margin-top: 2px; color: var(--text-3); font-size: 9px; line-height: 1.4; }
+
+.odoo-connect-row,
+.odoo-map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.odoo-connect-row {
+  margin: 0 0 18px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-2);
+}
+.odoo-connect-row p,
+.odoo-map-heading p { margin-top: 3px; }
+.odoo-map-heading { margin: 0 0 12px; }
+.odoo-map-heading > span {
+  color: var(--blue-dark);
+  background: var(--blue-bg);
+  border-color: transparent;
+  font-size: 9px;
+}
+.odoo-map-grid { gap: 12px 14px; }
+
+.odoo-payment-details {
+  margin: 16px 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-2);
+}
+.odoo-payment-details summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 15px;
+  cursor: pointer;
+  list-style: none;
+  font-size: 12px;
+  font-weight: 800;
+}
+.odoo-payment-details summary::-webkit-details-marker { display: none; }
+.odoo-payment-details summary span:last-child {
+  color: var(--text-3);
+  font-size: 10px;
+  font-weight: 600;
+}
+.odoo-payment-details summary b {
+  margin-left: 5px;
+  color: var(--blue);
+  font-size: 14px;
+}
+.odoo-payment-details[open] summary { border-bottom: 1px solid var(--border); }
+.odoo-payment-details > p { padding: 10px 15px 0; font-size: 11px; }
+.odoo-payment-details .odoo-map-grid { padding: 12px 15px 15px; }
+.odoo-mapping-note {
+  margin: 12px 0 16px;
+  padding: 11px 13px;
+  border-left: 3px solid var(--amber);
+  border-radius: 0 9px 9px 0;
+  background: var(--amber-bg);
+  color: var(--text-2);
+  font-size: 11px;
+  line-height: 1.6;
+}
+.odoo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 15px;
+  border-top: 1px solid var(--border);
+}
+.odoo-actions .btn { min-height: 40px; }
+
+@keyframes odoo-progress-pulse {
+  from { opacity: .55; transform: translateX(-8%); }
+  to { opacity: 1; transform: translateX(190%); }
+}
+@keyframes odoo-live-pulse {
+  50% { box-shadow: 0 0 0 6px rgba(16, 185, 129, .08); }
+}
+
+@media (max-width: 768px) {
+  .odoo-intro-card { align-items: flex-start; flex-wrap: wrap; }
+  .odoo-version-tag { margin-left: 56px; }
+  .odoo-steps { grid-template-columns: 1fr; gap: 7px; }
+  .odoo-step { padding: 9px 11px; }
+  .odoo-connect-row { align-items: flex-start; flex-direction: column; }
+  .odoo-connect-row .btn { width: 100%; justify-content: center; }
+  .odoo-actions { flex-direction: column; }
+  .odoo-actions .btn { width: 100%; justify-content: center; }
+  .odoo-progress-card { padding: 14px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .odoo-progress-card *,
+  .odoo-status-card { animation: none !important; transition: none !important; }
+}

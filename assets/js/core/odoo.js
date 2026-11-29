@@ -76,8 +76,51 @@ async function isOdooRecordLinked(kind, id, label) {
 function setOdooStatus(message, isError = false) {
   const element = $('odooIntegrationStatus');
   if (!element) return;
-  element.textContent = message;
-  element.style.color = isError ? 'var(--red)' : 'var(--text-2)';
+  const text = $('odooIntegrationStatusText') || element;
+  const icon = $('odooIntegrationStatusIcon');
+  text.textContent = message;
+  element.classList.toggle('is-error', isError);
+  if (icon) icon.textContent = isError ? '!' : 'i';
+}
+
+function setOdooSyncProgress({
+  visible = true,
+  state = 'running',
+  title = 'Syncing records to Odoo',
+  detail = '',
+  currentLabel = '',
+  current = 0,
+  total = 0,
+  synced = 0,
+  skipped = 0,
+  failed = 0
+} = {}) {
+  const panel = $('odooSyncProgress');
+  if (!panel) return;
+
+  panel.hidden = !visible;
+  ['is-preparing', 'is-running', 'is-complete', 'is-warning', 'is-error']
+    .forEach(className => panel.classList.remove(className));
+  if (state === 'preparing' || state === 'running' || state === 'complete' || state === 'warning' || state === 'error') {
+    panel.classList.add(`is-${state}`);
+  }
+
+  const percent = total ? Math.min(100, Math.round((current / total) * 100)) : 0;
+  const fill = $('odooProgressFill');
+  const track = $('odooProgressTrack');
+  const setText = (id, value) => {
+    const element = $(id);
+    if (element) element.textContent = String(value);
+  };
+  if (fill) fill.style.width = `${percent}%`;
+  if (track) track.setAttribute('aria-valuenow', String(percent));
+  setText('odooProgressTitle', title);
+  setText('odooProgressPercent', `${percent}%`);
+  setText('odooProgressDetail', detail || (total ? `${current} of ${total} records processed` : 'Preparing Builder records…'));
+  setText('odooProgressCurrent', currentLabel || (state === 'complete' ? 'Sync complete' : 'Preparing records…'));
+  setText('odooProgressSynced', synced);
+  setText('odooProgressSkipped', skipped);
+  setText('odooProgressFailed', failed);
 }
 
 function setOdooSelectOptions(elementId, values, placeholder, selectedValue = '') {
@@ -145,6 +188,12 @@ async function syncAllOdooData() {
   )) return;
 
   odooSyncInProgress = true;
+  setOdooSyncProgress({
+    state: 'preparing',
+    title: 'Preparing your sync',
+    detail: 'Loading your Builder records…',
+    currentLabel: 'Getting everything ready'
+  });
   try {
     const [customers, vendors, leads, packages, documents, refunds] = await Promise.all([
       dbGetAll(STORES.customers),
@@ -222,6 +271,12 @@ async function syncAllOdooData() {
 
     if (!tasks.length) {
       setOdooStatus('No Builder records were found to sync.', true);
+      setOdooSyncProgress({
+        state: 'complete',
+        title: 'Nothing to sync',
+        detail: 'No Builder records were found for this sync.',
+        currentLabel: 'No records found'
+      });
       toast('No Builder records were found to sync.', 'warning');
       return;
     }
@@ -244,6 +299,17 @@ async function syncAllOdooData() {
     for (let index = 0; index < tasks.length; index++) {
       const task = tasks[index];
       setOdooStatus(`Syncing Odoo records ${index + 1}/${tasks.length}: ${task.label}…`);
+      setOdooSyncProgress({
+        state: 'running',
+        title: 'Syncing records to Odoo',
+        detail: `Record ${index + 1} of ${tasks.length}`,
+        currentLabel: task.label,
+        current: index,
+        total: tasks.length,
+        synced: resultCounts.synced,
+        skipped: resultCounts.skipped,
+        failed: issues.length - resultCounts.skipped
+      });
       try {
         const result = await callOdooFunction(task.name, task.data);
         recordResult(result, task.label);
@@ -251,15 +317,43 @@ async function syncAllOdooData() {
         issues.push(`${task.label}: ${error.message}`);
         console.error(`Odoo sync failed for ${task.label}:`, error);
       }
+      setOdooSyncProgress({
+        state: 'running',
+        title: 'Syncing records to Odoo',
+        detail: `Processed ${index + 1} of ${tasks.length} records`,
+        currentLabel: task.label,
+        current: index + 1,
+        total: tasks.length,
+        synced: resultCounts.synced,
+        skipped: resultCounts.skipped,
+        failed: issues.length - resultCounts.skipped
+      });
     }
 
     const failed = issues.length - resultCounts.skipped;
     const summary = `Odoo sync finished: ${resultCounts.synced} synced, ${resultCounts.skipped} skipped, ${failed} failed (${tasks.length} operations).`;
     const details = issues.length ? ` First issues: ${issues.slice(0, 3).join(' | ')}` : '';
+    setOdooSyncProgress({
+      state: failed ? 'error' : resultCounts.skipped ? 'warning' : 'complete',
+      title: failed ? 'Sync finished with errors' : resultCounts.skipped ? 'Sync finished with skipped items' : 'Sync complete',
+      detail: summary,
+      currentLabel: issues.length ? issues.slice(0, 3).join(' · ') : 'All processed records were sent successfully.',
+      current: tasks.length,
+      total: tasks.length,
+      synced: resultCounts.synced,
+      skipped: resultCounts.skipped,
+      failed
+    });
     setOdooStatus(`${summary}${details}`, issues.length > 0);
     toast(`${summary}${details}`, failed ? 'error' : resultCounts.skipped ? 'warning' : 'success');
   } catch (error) {
     console.error('Could not load Builder data for Odoo sync:', error);
+    setOdooSyncProgress({
+      state: 'error',
+      title: 'Could not prepare the sync',
+      detail: error.message,
+      currentLabel: 'Please check the error and try again.'
+    });
     setOdooStatus(`Could not load Builder data for Odoo sync: ${error.message}`, true);
     toast(`Could not load Builder data for Odoo sync: ${error.message}`, 'error');
   } finally {

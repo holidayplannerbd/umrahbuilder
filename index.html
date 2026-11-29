@@ -628,20 +628,77 @@ Cancellation within 24 hours: No refund</textarea></div>
           </div>
         </div>
         <div class="section" id="odooIntegrationSection">
-          <div class="section-header"><div class="left"><div class="num">ERP</div><h3>🔗 Odoo Integration</h3></div></div>
+          <div class="section-header odoo-section-header"><div class="left"><div class="num">ERP</div><h3>🔗 Odoo Integration</h3></div><span class="odoo-header-tag">MANUAL CONTROL</span></div>
           <div class="section-body">
-            <p style="font-size:12px;color:var(--text-2);line-height:1.7">Odoo 20 JSON-2. API key Cloudflare Worker secret-এ রাখতে হবে—এখানে বা ওয়েবসাইটের কোডে নয়। Builder-এ Save করলে Odoo-তে auto-sync হবে না। নিচের <b>Sync all to Odoo</b> বাটনে চাপলে contacts, CRM leads, customer invoices/payments, vendor bills/payments এবং refunds sync হবে। Odoo-তে সঠিক BDT journals ও products/accounts map করুন; posted entries পরিবর্তন হলে সেগুলো Odoo-তে review করতে হবে। Package advance-এর শুধু amount থাকলে Cash ধরে নেওয়া হবে না—date ও method-সহ customer payment record থাকতে হবে।</p>
-            <div id="odooIntegrationStatus" role="status" style="margin:10px 0;color:var(--text-2);font-size:12px">Odoo connection not checked.</div>
-            <button class="btn btn-secondary btn-sm" onclick="testOdooConnection()">🔌 Test connection & load Odoo options</button>
-            <div class="grid-2" style="margin-top:14px">
-              <div class="field"><label>Odoo service product</label><select id="odooProductId"><option value="">Connect to load products</option></select></div>
-              <div class="field"><label>Sales journal (customer invoices/refunds)</label><select id="odooSalesJournalId"><option value="">Connect to load Sales journals</option></select></div>
-              <div class="field"><label>Purchase expense product</label><select id="odooExpenseProductId"><option value="">Connect to load purchase products</option></select></div>
-              <div class="field"><label>Purchase journal (vendor bills)</label><select id="odooPurchaseJournalId"><option value="">Connect to load Purchase journals</option></select></div>
+            <div class="odoo-intro-card">
+              <div class="odoo-intro-icon" aria-hidden="true">↗</div>
+              <div class="odoo-intro-copy">
+                <span class="odoo-eyebrow">ACCOUNTING INTEGRATION</span>
+                <p>Save your Builder work as usual. Sync to Odoo only when you choose. Your API key stays securely in the Cloudflare Worker.</p>
+              </div>
+              <span class="odoo-version-tag">Odoo 20 <i></i> JSON-2</span>
             </div>
-            <details style="margin:10px 0 14px">
-              <summary style="cursor:pointer;font-size:12px;font-weight:700">Cash/Bank journals for payments</summary>
-              <div class="grid-2" style="margin-top:10px">
+
+            <div id="odooIntegrationStatus" class="odoo-status-card" role="status" aria-live="polite">
+              <span id="odooIntegrationStatusIcon" class="odoo-status-icon" aria-hidden="true">i</span>
+              <div class="odoo-status-copy">
+                <span class="odoo-eyebrow">INTEGRATION STATUS</span>
+                <span id="odooIntegrationStatusText">Odoo connection not checked.</span>
+              </div>
+            </div>
+
+            <div id="odooSyncProgress" class="odoo-progress-card" hidden aria-live="polite">
+              <div class="odoo-progress-heading">
+                <div>
+                  <span class="odoo-eyebrow">SYNC PROGRESS</span>
+                  <h4 id="odooProgressTitle">Preparing your sync</h4>
+                </div>
+                <strong id="odooProgressPercent">0%</strong>
+              </div>
+              <p id="odooProgressDetail" class="odoo-progress-detail">Loading Builder records…</p>
+              <div
+                id="odooProgressTrack"
+                class="odoo-progress-track"
+                role="progressbar"
+                aria-label="Odoo sync progress"
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow="0"
+              ><span id="odooProgressFill"></span></div>
+              <div class="odoo-progress-current"><span class="odoo-live-dot"></span><span id="odooProgressCurrent">Preparing records…</span></div>
+              <div class="odoo-progress-counts">
+                <div class="odoo-count-synced"><strong id="odooProgressSynced">0</strong><span>Synced</span></div>
+                <div class="odoo-count-skipped"><strong id="odooProgressSkipped">0</strong><span>Skipped</span></div>
+                <div class="odoo-count-failed"><strong id="odooProgressFailed">0</strong><span>Failed</span></div>
+              </div>
+            </div>
+
+            <div class="odoo-steps">
+              <div class="odoo-step"><span>01</span><div><strong>Connect</strong><small>Load Odoo options</small></div></div>
+              <div class="odoo-step"><span>02</span><div><strong>Map</strong><small>Choose products & journals</small></div></div>
+              <div class="odoo-step"><span>03</span><div><strong>Sync</strong><small>Review the progress</small></div></div>
+            </div>
+
+            <div class="odoo-connect-row">
+              <div><h4>Connection</h4><p>Test Odoo and load your available products and journals.</p></div>
+              <button class="btn btn-secondary btn-sm" onclick="testOdooConnection()">🔌 Test connection & load Odoo options</button>
+            </div>
+
+            <div class="odoo-map-heading">
+              <div><h4>Accounting mappings</h4><p>Select the BDT products and journals used for your entries.</p></div>
+              <span>REQUIRED</span>
+            </div>
+            <div class="grid-2 odoo-map-grid">
+              <div class="field"><label>Sales service product</label><select id="odooProductId"><option value="">Connect to load products</option></select></div>
+              <div class="field"><label>Sales journal</label><select id="odooSalesJournalId"><option value="">Connect to load Sales journals</option></select></div>
+              <div class="field"><label>Purchase expense product</label><select id="odooExpenseProductId"><option value="">Connect to load purchase products</option></select></div>
+              <div class="field"><label>Purchase journal</label><select id="odooPurchaseJournalId"><option value="">Connect to load Purchase journals</option></select></div>
+            </div>
+
+            <details class="odoo-payment-details">
+              <summary><span>Cash & Bank journals</span><span>Map payment methods <b>＋</b></span></summary>
+              <p>Choose the journal used for each Builder payment method.</p>
+              <div class="grid-2 odoo-map-grid">
                 <div class="field"><label>Cash payments</label><select id="odooPayJournalCash"><option value="">Connect to load Cash/Bank journals</option></select></div>
                 <div class="field"><label>Bank Transfer payments</label><select id="odooPayJournalBankTransfer"><option value="">Connect to load Cash/Bank journals</option></select></div>
                 <div class="field"><label>bKash payments</label><select id="odooPayJournalBkash"><option value="">Connect to load Cash/Bank journals</option></select></div>
@@ -651,9 +708,12 @@ Cancellation within 24 hours: No refund</textarea></div>
                 <div class="field"><label>Other payment methods</label><select id="odooPayJournalOther"><option value="">Connect to load Cash/Bank journals</option></select></div>
               </div>
             </details>
-            <div style="font-size:11px;color:var(--text-3);line-height:1.6;margin:8px 0 12px">Products must use the correct BDT income/expense accounts and taxes. Map every payment method used in Builder to the matching Odoo Cash/Bank journal with inbound/outbound payment methods.</div>
-            <button class="btn btn-primary btn-sm" onclick="saveOdooIntegrationSettings()">💾 Save Odoo mapping</button>
-            <button class="btn btn-secondary btn-sm" style="margin-left:8px" onclick="syncAllOdooData()">🔄 Sync all Builder data to Odoo</button>
+
+            <div class="odoo-mapping-note">Products must use the correct BDT income/expense accounts and taxes. Journals must be configured for the corresponding payment flow in Odoo.</div>
+            <div class="odoo-actions">
+              <button class="btn btn-secondary" onclick="saveOdooIntegrationSettings()">💾 Save Odoo mappings</button>
+              <button class="btn btn-primary" onclick="syncAllOdooData()">🔄 Sync all Builder data to Odoo</button>
+            </div>
           </div>
         </div>
         <div class="section"><div class="section-header"><div class="left"><div class="num">10</div><h3>👥 Staff Management (Admin Only)</h3></div><button class="btn btn-primary btn-sm" onclick="openAddStaffModal()">➕ Add Staff</button></div>
