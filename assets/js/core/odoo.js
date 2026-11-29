@@ -164,6 +164,56 @@ async function syncAllOdooCustomers() {
   }
 }
 
+async function syncExistingOdooLeadsAndPackages() {
+  if (!isAdmin()) {
+    toast('Only Admin can sync existing leads and packages.', 'error');
+    return;
+  }
+  try {
+    const [leads, packages] = await Promise.all([
+      dbGetAll(STORES.followups),
+      dbGetAll(STORES.packages)
+    ]);
+    STORE.followups = leads;
+    STORE.packages = packages;
+    const records = [
+      ...leads.map(record => ({ type: 'lead', id: record.id, label: record.name || 'Lead' })),
+      ...packages.map(record => ({ type: 'package', id: record.id, label: record.name || 'Package' }))
+    ];
+    if (!records.length) {
+      setOdooStatus('No existing leads or packages found in this Umrah Builder account.', true);
+      toast('No existing leads or packages found.', 'error');
+      return;
+    }
+
+    let synced = 0;
+    const failed = [];
+    for (let index = 0; index < records.length; index++) {
+      const record = records[index];
+      setOdooStatus(`Syncing existing leads and packages: ${index + 1}/${records.length}…`);
+      try {
+        await callOdooFunction(
+          record.type === 'lead' ? 'syncOdooLead' : 'syncOdooPackage',
+          { [record.type === 'lead' ? 'leadId' : 'packageId']: String(record.id) }
+        );
+        synced++;
+      } catch (error) {
+        failed.push(`${record.type} ${record.label}: ${error.message}`);
+        console.error(`Existing Odoo ${record.type} sync failed for ${record.id}:`, error);
+      }
+    }
+
+    const message = `Existing leads/packages sync complete: ${synced} synced, ${failed.length} failed, ${records.length} total.`;
+    setOdooStatus(failed.length ? `${message} First error: ${failed[0]}` : message, failed.length > 0);
+    if (failed.length) toast(message, 'error');
+    else toast(`✅ ${synced} existing leads/packages synced to Odoo`);
+  } catch (error) {
+    console.error('Could not load existing leads and packages:', error);
+    setOdooStatus(`Could not load existing leads and packages: ${error.message}`, true);
+    toast(`Could not load existing leads and packages: ${error.message}`, 'error');
+  }
+}
+
 async function loadOdooIntegrationSettings() {
   const section = $('odooIntegrationSection');
   if (!isAdmin()) {
