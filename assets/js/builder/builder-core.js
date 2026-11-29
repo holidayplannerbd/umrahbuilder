@@ -133,6 +133,10 @@ async function editPackage(id) {
 
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
+  if (p.packageKind === 'vacation') {
+    await openVacationPackageModal(p);
+    return;
+  }
 
   editingPackageId = id;
   hotelStayOrder = normalizeHotelStayOrder(p.hotelStayOrder);

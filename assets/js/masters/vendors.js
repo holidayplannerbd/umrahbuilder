@@ -868,17 +868,19 @@ function getPackageHotelVendorBreakdown(pkg) {
   const addCity = (cityName, hotels) => (hotels || []).forEach((h, idx) => {
     if (h.hotelId === null || h.hotelId === undefined || h.hotelId === '') return;
 
-    const masterList = cityName === 'Makkah' ? STORE.makkahHotels : STORE.madinahHotels;
+    const masterList = pkg.packageKind === 'vacation'
+      ? STORE.vacationHotels
+      : cityName === 'Makkah' ? STORE.makkahHotels : STORE.madinahHotels;
     const master = masterList.find(x => String(x.id) === String(h.hotelId));
     const vendorId = h.vendorId || master?.vendorId || null;
     const vendor = STORE.vendors.find(v => String(v.id) === String(vendorId));
     const rooms = h.rooms || [];
-    const cost = getHotelVendorCost(h, cityName.toLowerCase());
+    const cost = getHotelVendorCost(h, pkg.packageKind === 'vacation' ? 'makkah' : cityName.toLowerCase());
     const sell = getHotelTotal(h);
     const stableKey = `${cityName}|${h.hotelId || 'x'}|${h.id || idx}`;
     rows.push({
       key: stableKey,
-      city: cityName,
+      city: pkg.packageKind === 'vacation' ? `${h.city || pkg.destinationCity || cityName}, ${h.country || pkg.destinationCountry || ''}`.replace(/, $/, '') : cityName,
       hotelId: h.hotelId,
       hotelItemId: h.id,
       hotelName: h.name || master?.name || 'Hotel',

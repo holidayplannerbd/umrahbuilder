@@ -7,6 +7,7 @@
 const STORE = {
   makkahHotels: [],
   madinahHotels: [],
+  vacationHotels: [],
   flights: [],
   transports: [],
   visas: [],

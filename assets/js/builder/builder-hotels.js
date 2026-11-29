@@ -478,7 +478,10 @@ function getHotelVendorMealRate(cityType, hotelItem, meal) {
   if (meal === 'room_only' || !meal) return 0;
   const field = { breakfast: 'breakfast', half_board: 'halfBoard', full_board: 'fullBoard' }[meal];
   if (!field) return 0;
-  const master = (cityType === 'makkah' ? STORE.makkahHotels : STORE.madinahHotels).find(h => String(h.id) === String(hotelItem.hotelId));
+  const masterList = cityType === 'makkah'
+    ? STORE.makkahHotels
+    : cityType === 'madinah' ? STORE.madinahHotels : STORE.vacationHotels;
+  const master = masterList.find(h => String(h.id) === String(hotelItem.hotelId));
   if (!master) return 0;
   const masterMealRate = parseHotelRate(master[field]);
   if (masterMealRate > 0) return masterMealRate;

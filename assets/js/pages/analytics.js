@@ -46,7 +46,7 @@ function renderAnalytics() {
     statusCounts[st].count++;
     statusCounts[st].revenue += customerSell;
 
-    const tp = p.type || 'Standard';
+    const tp = p.packageKind === 'vacation' ? 'Vacation' : p.type || 'Standard';
     if (!typeRevenue[tp]) typeRevenue[tp] = { count: 0, revenue: 0, profit: 0 };
     typeRevenue[tp].count++;
     typeRevenue[tp].revenue += customerSell;
@@ -381,7 +381,7 @@ function exportAnalyticsExcel() {
       return {
         'Ref No': p.refNo || '',
         'Package Name': p.name || '',
-        'Type': p.type || '',
+        'Type': p.packageKind === 'vacation' ? 'Vacation' : p.type || '',
         'Status': p.status || '',
         'Customer': p.customerName || '',
         'Phone': p.customerPhone || '',
@@ -415,7 +415,7 @@ function exportAnalyticsExcel() {
     const ws = XLSX.utils.json_to_sheet(rows);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'Packages Analytics');
-    const fn = `Umrah_Analytics_${today()}.xlsx`;
+    const fn = `Travel_Analytics_${today()}.xlsx`;
     XLSX.writeFile(wb, fn);
     toast('✅ Excel exported: ' + fn, 'success');
   } catch (e) {

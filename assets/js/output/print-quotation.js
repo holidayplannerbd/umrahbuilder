@@ -266,7 +266,7 @@ async function printQuotation(id) {
       const imgData = hotelImages[imgKey];
       const imgCell = imgData
         ? `<img src="${imgData}" style="width:80px;height:80px;border-radius:8px;object-fit:cover;display:block;border:1px solid #e5e7eb">`
-        : '<div style="width:80px;height:80px;border-radius:8px;background:#fff7ed;display:flex;align-items:center;justify-content:center;font-size:30px;border:1px solid #e5e7eb">🕌</div>';
+        : `<div style="width:80px;height:80px;border-radius:8px;background:#fff7ed;display:flex;align-items:center;justify-content:center;font-size:30px;border:1px solid #e5e7eb">${p.packageKind === 'vacation' ? '🏨' : '🕌'}</div>`;
 
       const rooms = h.rooms || [];
       if (!rooms.length) {
@@ -316,11 +316,15 @@ async function printQuotation(id) {
     }).join('');
   };
 
-  hotelStayOrder.forEach(city => {
-    hotelRowsHTML += city === 'madinah'
-      ? buildHotelRows(madinahHotels, 'Madinah')
-      : buildHotelRows(makkahHotels, 'Makkah');
-  });
+  if (p.packageKind === 'vacation') {
+    hotelRowsHTML += buildHotelRows(makkahHotels, p.destinationCity || makkahHotels[0]?.city || 'Vacation');
+  } else {
+    hotelStayOrder.forEach(city => {
+      hotelRowsHTML += city === 'madinah'
+        ? buildHotelRows(madinahHotels, 'Madinah')
+        : buildHotelRows(makkahHotels, 'Makkah');
+    });
+  }
 
   let passengersStr = `${paxAdult}A`;
   if (paxChild) passengersStr += ` + ${paxChild}C`;
@@ -341,7 +345,7 @@ async function printQuotation(id) {
   const paymentTerms = dedupeTextItems(p.paymentTerms || []);
   const cancellationPolicyItems = dedupeTextItems(p.cancellationPolicyItems || []);
 
-  const docTitle = `${p.name || 'Umrah Package'} — ${p.nights || 0}N/${p.days || 0}D`;
+  const docTitle = `${p.name || (p.packageKind === 'vacation' ? 'Vacation Package' : 'Umrah Package')} — ${p.nights || 0}N/${p.days || 0}D`;
 
   /* Cost breakdown */
   const passengerBreakdown = calculateQuotationPassengerBreakdown(p);

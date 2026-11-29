@@ -17,18 +17,23 @@ function sharePackageWhatsApp(id) {
 
 /* ==================== BUILD MESSAGE ==================== */
 function buildWhatsAppMessage(p) {
-  let msg = `*🕋 ${p.name || 'Umrah Package'}*\n`;
+  let msg = `*${p.packageKind === 'vacation' ? '🏖️' : '🕋'} ${p.name || (p.packageKind === 'vacation' ? 'Vacation Package' : 'Umrah Package')}*\n`;
   if (p.refNo) msg += `Ref: ${p.refNo}\n`;
 
   msg += `\n📅 ${p.checkIn || p.start || '—'} → ${p.checkOut || p.end || '—'}\n`;
   msg += `📆 ${p.nights || 0}N / ${p.days || 0}D\n`;
   msg += `👥 ${p.paxAdult || 0}A${p.paxChild ? ' + ' + p.paxChild + 'C' : ''}\n\n`;
 
-  normalizeHotelStayOrder(p.hotelStayOrder).forEach(city => {
-    const cityName = city === 'madinah' ? 'Madinah' : 'Makkah';
-    const hotels = city === 'madinah' ? p.madinahHotels || [] : p.makkahHotels || [];
-    msg += `🕌 *${cityName}:* ${hotels.map(h => `${h.name} (${h.rooms?.length || 0} rooms)`).join(', ') || '—'}\n`;
-  });
+  if (p.packageKind === 'vacation') {
+    const stay = (p.makkahHotels || [])[0];
+    msg += `🏨 *${p.destinationCity || stay?.city || 'Destination'}:* ${stay?.name || '—'} (${stay?.rooms?.length || 0} rooms) · ${p.destinationCountry || stay?.country || ''}\n`;
+  } else {
+    normalizeHotelStayOrder(p.hotelStayOrder).forEach(city => {
+      const cityName = city === 'madinah' ? 'Madinah' : 'Makkah';
+      const hotels = city === 'madinah' ? p.madinahHotels || [] : p.makkahHotels || [];
+      msg += `🕌 *${cityName}:* ${hotels.map(h => `${h.name} (${h.rooms?.length || 0} rooms)`).join(', ') || '—'}\n`;
+    });
+  }
   msg += '\n';
 
   const packagePaid = getPackagePaid(p);

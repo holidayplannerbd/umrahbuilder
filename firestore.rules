@@ -93,6 +93,9 @@ service cloud.firestore {
     match /madinahHotels/{id} {
       allow read, write: if isAdmin();
     }
+    match /vacationHotels/{id} {
+      allow read, write: if isAdmin();
+    }
     match /flights/{id} {
       allow read, write: if isAdmin();
     }

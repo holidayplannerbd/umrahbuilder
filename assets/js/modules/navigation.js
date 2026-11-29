@@ -6,10 +6,11 @@
 const TITLES = {
   dashboard: ['Welcome back, <span>Admin!</span>', 'Overview of your Umrah business'],
   analytics: ['Analytics', 'Financial summary & profit tracking'],
-  packages: ['Packages', 'Manage all your Umrah packages'],
+  packages: ['Packages', 'Manage all your travel packages'],
   followups: ['Follow-ups', 'Reminders & lead tracking'],
   makkah: ['Makkah Hotels', 'Premium hotels near Haram'],
   madinah: ['Madinah Hotels', 'Hotels near Masjid an-Nabawi'],
+  vacationHotels: ['Vacation Hotels', 'Destination and city hotel catalog'],
   flights: ['Flights', 'Manage flight routes'],
   transports: ['Transport Routes', 'Vehicle options for pilgrims'],
   visas: ['Visa Types', 'Visa processing options'],
@@ -98,6 +99,7 @@ async function nav(page, el) {
   if (page === 'followups') switchFollowTab('lead');
   if (page === 'makkah') renderHotelsTable('makkah');
   if (page === 'madinah') renderHotelsTable('madinah');
+  if (page === 'vacationHotels') renderVacationHotelsTable();
   if (page === 'flights') renderFlightsTable();
   if (page === 'transports') renderTransportsTable();
   if (page === 'visas') renderVisasTable();
@@ -133,6 +135,7 @@ function updateSidebarBadges() {
   set('navPkgCount', STORE.packages.length);
   set('navMakkahCount', STORE.makkahHotels.length);
   set('navMadinahCount', STORE.madinahHotels.length);
+  set('navVacationHotelCount', STORE.vacationHotels.length);
   set('navFlightCount', STORE.flights.length);
   set('navTransportCount', STORE.transports.length);
   set('navVisaCount', STORE.visas.length);

@@ -37,7 +37,10 @@ function getHotelVendorRate(hotelId, cityName, roomType) {
   // ⭐ এরর ফিক্স: cityName যেন অবশ্যই স্ট্রিং হয়
   const safeCityName = String(cityName || 'Makkah'); 
   
-  const masterList = safeCityName.toLowerCase() === 'makkah' ? STORE.makkahHotels : STORE.madinahHotels;
+  const cityKey = safeCityName.toLowerCase();
+  const masterList = cityKey === 'makkah'
+    ? STORE.makkahHotels
+    : cityKey === 'madinah' ? STORE.madinahHotels : STORE.vacationHotels;
   const master = masterList.find(h => String(h.id) === String(hotelId));
   
   if (master && master.vendorId) {
@@ -85,6 +88,8 @@ function renderPackages() {
   if (pkgSearchQuery) {
     list = list.filter(p =>
       (p.name || '').toLowerCase().includes(pkgSearchQuery) ||
+      (p.destinationCity || '').toLowerCase().includes(pkgSearchQuery) ||
+      (p.destinationCountry || '').toLowerCase().includes(pkgSearchQuery) ||
       (p.customerName || '').toLowerCase().includes(pkgSearchQuery) ||
       (p.refNo || '').toLowerCase().includes(pkgSearchQuery) ||
       (p.customerPhone || '').toLowerCase().includes(pkgSearchQuery) ||
@@ -110,7 +115,7 @@ function renderPackages() {
         <h4>${esc(p.name) || 'Untitled'}${p.refNo ? `<span class="ref-no">${esc(p.refNo)}</span>` : ''}</h4>
         <div class="meta">
           ${ownerName ? `<span style="color:${isMe ? 'var(--primary)' : 'var(--blue)'};font-weight:700">👤 ${esc(ownerName)}${isMe ? ' (You)' : ''}</span>` : ''}
-          <span>🕋 ${esc(p.type || 'Umrah')}</span>
+          <span>${p.packageKind === 'vacation' ? '🏖️ Vacation' : '🕋 Umrah'}${p.type ? ` · ${esc(p.type)}` : ''}</span>
           <span>📅 ${p.checkIn || p.start || '—'} → ${p.checkOut || p.end || '—'}</span>
           <span>${p.nights || 0}N / ${p.days || 0}D</span>
           <span>${p.paxAdult || 0}A ${p.paxChild || 0}C</span>
@@ -418,13 +423,18 @@ async function viewPackage(id) {
   /* Hotel cards */
   let makkahRowsHtml = '', madinahRowsHtml = '';
   // ⭐ এখানে 'Makkah' এবং 'Madinah' স্ট্রিং হিসেবে পাস করা হয়েছে
-  for (const h of (p.makkahHotels || [])) makkahRowsHtml += await hotelCard(h, 'Makkah');
+  for (const h of (p.makkahHotels || [])) {
+    const city = p.packageKind === 'vacation' ? (h.city || p.destinationCity || 'Vacation') : 'Makkah';
+    makkahRowsHtml += await hotelCard(h, city);
+  }
   for (const h of (p.madinahHotels || [])) madinahRowsHtml += await hotelCard(h, 'Madinah');
-  const staySectionsHtml = normalizeHotelStayOrder(p.hotelStayOrder).map(city =>
-    city === 'madinah'
-      ? (madinahRowsHtml ? sec('🕌 Madinah Hotels', [1], () => madinahRowsHtml) : '')
-      : (makkahRowsHtml ? sec('🕌 Makkah Hotels', [1], () => makkahRowsHtml) : '')
-  ).join('');
+  const staySectionsHtml = p.packageKind === 'vacation'
+    ? (makkahRowsHtml ? sec(`🏨 ${esc(p.destinationCity || 'Vacation')} Hotels`, [1], () => makkahRowsHtml) : '')
+    : normalizeHotelStayOrder(p.hotelStayOrder).map(city =>
+      city === 'madinah'
+        ? (madinahRowsHtml ? sec('🕌 Madinah Hotels', [1], () => madinahRowsHtml) : '')
+        : (makkahRowsHtml ? sec('🕌 Makkah Hotels', [1], () => makkahRowsHtml) : '')
+    ).join('');
 
   /* Vendor payments */
   let vendorPaidForPkg = 0;
@@ -591,7 +601,7 @@ async function viewPackage(id) {
   const html = `<div class="modal-bg act">
     <div class="modal wide">
       <div class="modal-head">
-        <h2>🕋 Package Details ${p.refNo ? `<span style="font-size:11px;color:var(--text-3);font-weight:600;margin-left:8px">${esc(p.refNo)}</span>` : ''}</h2>
+        <h2>${p.packageKind === 'vacation' ? '🏖️' : '🕋'} Package Details ${p.refNo ? `<span style="font-size:11px;color:var(--text-3);font-weight:600;margin-left:8px">${esc(p.refNo)}</span>` : ''}</h2>
         <button class="close-btn" onclick="this.closest('.modal-bg').remove()">✕</button>
       </div>
       <div class="modal-body">
@@ -602,6 +612,7 @@ async function viewPackage(id) {
             <span style="font-size:12px;color:var(--text-2)">📅 ${p.checkIn || p.start || '—'} → ${p.checkOut || p.end || '—'}</span>
             <span style="font-size:12px;color:var(--text-2)">📆 ${p.nights || 0}N / ${p.days || 0}D</span>
             <span style="font-size:12px;color:var(--text-2)">👥 ${p.paxAdult || 0}A ${p.paxChild || 0}C</span>
+            ${p.packageKind === 'vacation' ? `<span style="font-size:12px;color:var(--text-2)">📍 ${esc(p.destinationCity || '')}, ${esc(p.destinationCountry || '')}</span>` : ''}
           </div>
           ${ownerName ? `<div style="font-size:12.5px;color:var(--primary);font-weight:700;margin-top:10px">👤 Created by: ${esc(ownerName)}</div>` : ''}
           <div style="font-size:12.5px;color:var(--text-2);margin-top:6px">👤 Customer: <b>${esc(p.customerName)}</b>${p.customerPhone ? ' · 📞 ' + esc(p.customerPhone) : ''}</div>

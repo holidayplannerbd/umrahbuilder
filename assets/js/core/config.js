@@ -8,6 +8,7 @@ const DB_VERSION = 19;
 const STORES = {
   makkahHotels: 'makkahHotels',
   madinahHotels: 'madinahHotels',
+  vacationHotels: 'vacationHotels',
   flights: 'flights',
   transports: 'transports',
   visas: 'visas',

@@ -12,7 +12,7 @@ const ROLES = {
 /* Role Permissions Matrix */
 const ROLE_PERMISSIONS = {
   admin: {
-    pages: ['dashboard', 'analytics', 'packages', 'followups', 'makkah', 'madinah',
+    pages: ['dashboard', 'analytics', 'packages', 'followups', 'makkah', 'madinah', 'vacationHotels',
             'flights', 'transports', 'visas', 'ziyarah', 'services', 'customers',
             'vendors', 'reports', 'accounts', 'performance', 'tasks', 'documents', 'settings'],
     canAddPayment: true,

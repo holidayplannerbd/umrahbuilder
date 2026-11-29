@@ -94,6 +94,10 @@
     <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg></span>
     <span class="lbl">Madinah Hotels</span><span class="badge" id="navMadinahCount"></span>
   </a>
+  <a class="ni" data-page="vacationHotels" onclick="nav('vacationHotels', this)">
+    <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg></span>
+    <span class="lbl">Vacation Hotels</span><span class="badge" id="navVacationHotelCount"></span>
+  </a>
 
   <div class="sb-section">Transport</div>
   <a class="ni" data-page="flights" onclick="nav('flights', this)">
@@ -240,6 +244,7 @@
             <div class="legend-item"><span class="legend-dot" style="background:#3b82f6;"></span>Economy <span class="legend-value" id="legendEconomy">0</span></div>
             <div class="legend-item"><span class="legend-dot" style="background:#a855f7;"></span>Premium <span class="legend-value" id="legendPremium">0</span></div>
             <div class="legend-item"><span class="legend-dot" style="background:#22c55e;"></span>Ramadan <span class="legend-value" id="legendRamadan">0</span></div>
+            <div class="legend-item"><span class="legend-dot" style="background:#06b6d4;"></span>Vacation <span class="legend-value" id="legendVacation">0</span></div>
           </div>
         </div>
       </div>
@@ -272,7 +277,8 @@
           <div class="quick-card">
             <h4>⚡ Quick Start</h4><p>Start with a pre-built template to save time.</p>
             <div class="quick-actions">
-              <button class="btn btn-secondary btn-sm" onclick="openAutoPackageModal()">⚡ Auto Create</button>
+              <button class="btn btn-secondary btn-sm" onclick="openAutoPackageModal()">⚡ Umrah Auto Create</button>
+              <button class="btn btn-secondary btn-sm" onclick="openVacationPackageModal()">🏖️ Create Vacation</button>
               <button class="btn btn-primary btn-sm" onclick="openBuilder()">✨ Create New Package</button>
             </div>
           </div>
@@ -358,10 +364,11 @@
     <div class="page" id="page-packages">
       <div class="table-card">
         <div class="table-head">
-          <h3>All Umrah Packages</h3>
+          <h3>All Travel Packages</h3>
           <div class="table-head-actions">
             <div class="search-global" style="width:220px"><input type="text" placeholder="Search..." oninput="searchPackages(this.value)"></div>
-            <button class="btn btn-secondary btn-sm" onclick="openAutoPackageModal()">⚡ Auto Create</button>
+            <button class="btn btn-secondary btn-sm" onclick="openAutoPackageModal()">⚡ Umrah Auto Create</button>
+            <button class="btn btn-secondary btn-sm" onclick="openVacationPackageModal()">🏖️ Create Vacation Package</button>
             <button class="btn btn-primary btn-sm" onclick="openBuilder()">✨ Create Package</button>
           </div>
         </div>
@@ -433,6 +440,15 @@
           </div>
         </div>
         <div id="madinahTable"></div>
+      </div>
+    </div>
+    <div class="page" id="page-vacationHotels">
+      <div class="table-card">
+        <div class="table-head">
+          <div><h3>🏖️ Vacation Hotels</h3><div class="cell-sub">Maintain hotel suggestions and room costs by destination and city.</div></div>
+          <div class="table-head-actions"><input class="filter-select" id="vacationHotelSearch" type="search" placeholder="Search country, city, hotel" oninput="renderVacationHotelsTable()"><button class="btn btn-primary btn-sm" onclick="openVacationHotelForm()">➕ Add Hotel</button></div>
+        </div>
+        <div id="vacationHotelsTable"></div>
       </div>
     </div>
     <!-- ============ FLIGHTS ============ -->
@@ -1242,7 +1258,83 @@ Cancellation within 24 hours: No refund</textarea></div>
   </div>
 </div>
 
+<div class="modal-bg" id="vacationHotelModal">
+  <div class="modal narrow">
+    <div class="modal-head"><h2 id="vacationHotelModalTitle">🏨 Add Vacation Hotel</h2><button class="close-btn" onclick="closeModal('vacationHotelModal')">✕</button></div>
+    <div class="modal-body">
+      <input type="hidden" id="vhEditId">
+      <div class="grid-2">
+        <div class="field"><label>Country <span class="req">*</span></label><input id="vhCountry" type="text" autocomplete="country-name"></div>
+        <div class="field"><label>City <span class="req">*</span></label><input id="vhCity" type="text"></div>
+      </div>
+      <div class="field" style="margin-top:14px"><label>Hotel Name <span class="req">*</span></label><input id="vhName" type="text"></div>
+      <div class="grid-2" style="margin-top:14px">
+        <div class="field"><label>Star rating</label><select id="vhStar"><option value="3">3 Star</option><option value="4" selected>4 Star</option><option value="5">5 Star</option></select></div>
+        <div class="field"><label>Vendor (optional)</label><select id="vhVendorId"><option value="">-- No Vendor --</option></select></div>
+      </div>
+      <h4 style="margin:18px 0 8px">Vendor room cost per night (৳)</h4>
+      <div class="room-rate-grid">
+        <div class="room-rate-card"><div class="rr-head">Quad</div><input id="vhQuad" type="number" min="0"></div>
+        <div class="room-rate-card"><div class="rr-head">Triple</div><input id="vhTriple" type="number" min="0"></div>
+        <div class="room-rate-card"><div class="rr-head">Double</div><input id="vhDouble" type="number" min="0"></div>
+        <div class="room-rate-card"><div class="rr-head">Single</div><input id="vhSingle" type="number" min="0"></div>
+      </div>
+      <p class="cell-sub" style="margin-top:10px">Rates are maintained manually and used as package cost suggestions. Enter amounts in BDT.</p>
+    </div>
+    <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationHotelModal')">Cancel</button><button class="btn btn-primary" onclick="saveVacationHotel()">💾 Save Hotel</button></div></div>
+  </div>
+</div>
+
 <!-- ============ AUTO PACKAGE MODAL ============ -->
+<div class="modal-bg" id="vacationPackageModal">
+  <div class="modal wide">
+    <div class="modal-head"><div><span class="auto-package-kicker">SINGLE-CITY PACKAGE BUILDER</span><h2 id="vacationPackageHeading">🏖️ Create Vacation Package</h2></div><button class="close-btn" onclick="closeModal('vacationPackageModal')">✕</button></div>
+    <div class="modal-body">
+      <p class="auto-package-intro">একটি destination/city বেছে নিয়ে hotel master-এর room cost থেকে package draft তৈরি করুন। Live booking availability নয়—hotel catalogue-এর data ব্যবহার হবে।</p>
+      <input id="vacationPackageEditId" type="hidden">
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">1</div><h3>Trip & Customer</h3></div></div>
+        <div class="section-body">
+          <div class="grid-3">
+            <div class="field"><label>Package Title</label><input id="vacationPackageName" type="text"></div>
+            <div class="field"><label>Country <span class="req">*</span></label><input id="vacationCountry" list="vacationCountryOptions" oninput="refreshVacationPackageOptions()" autocomplete="country-name"><datalist id="vacationCountryOptions"></datalist></div>
+            <div class="field"><label>City <span class="req">*</span></label><input id="vacationCity" list="vacationCityOptions" oninput="refreshVacationPackageOptions()"><datalist id="vacationCityOptions"></datalist></div>
+            <div class="field"><label>Check-in <span class="req">*</span></label><input id="vacationCheckIn" type="date" oninput="updateVacationEstimate()"></div>
+            <div class="field"><label>Check-out <span class="req">*</span></label><input id="vacationCheckOut" type="date" oninput="updateVacationEstimate()"></div>
+            <div class="field"><label>Customer <span class="req">*</span></label><input id="vacationCustomerName" list="vacationCustomerOptions" autocomplete="name"><datalist id="vacationCustomerOptions"></datalist></div>
+            <div class="field"><label>Phone</label><input id="vacationCustomerPhone" type="tel" autocomplete="tel"></div>
+            <div class="field"><label>Adults</label><input id="vacationPaxAdult" type="number" min="1" value="2" oninput="updateVacationEstimate()"></div>
+            <div class="field"><label>Children</label><input id="vacationPaxChild" type="number" min="0" value="0"></div>
+          </div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">2</div><h3>Hotel & Price</h3></div></div>
+        <div class="section-body">
+          <div class="grid-3">
+            <div class="field"><label>Hotel suggestion <span class="req">*</span></label><select id="vacationHotelId" onchange="onVacationHotelChange()"><option value="">Choose a country and city first</option></select></div>
+            <div class="field"><label>Room type</label><select id="vacationRoomType" onchange="onVacationRoomTypeChange()"><option value="single">Single</option><option value="double" selected>Double</option><option value="triple">Triple</option><option value="quad">Quad</option></select></div>
+            <div class="field"><label>Number of rooms</label><input id="vacationRoomCount" type="number" min="1" value="1" oninput="updateVacationEstimate()"></div>
+            <div class="field"><label>Vendor cost / room / night (৳)</label><input id="vacationVendorRate" type="number" readonly></div>
+            <div class="field"><label>Customer sell / room / night (৳)</label><input id="vacationSellRate" type="number" min="0" oninput="updateVacationEstimate()"></div>
+            <div class="field"><label>VAT (%)</label><input id="vacationVatPercent" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
+          </div>
+          <div class="grid-3" style="margin-top:14px">
+            <div class="field"><label>Optional activity / service</label><input id="vacationExtraName" type="text" placeholder="e.g. City tour"></div>
+            <div class="field"><label>Vendor cost (৳, group total)</label><input id="vacationExtraCost" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
+            <div class="field"><label>Customer sell (৳, group total)</label><input id="vacationExtraSell" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
+          </div>
+          <div class="field" style="margin-top:14px"><label>Notes</label><textarea id="vacationNotes" rows="2"></textarea></div>
+          <div id="vacationHotelHint" class="auto-package-intro" role="status"></div>
+          <div class="auto-profit-total" style="margin-top:14px"><span>Estimated package total</span><b id="vacationPackageEstimate">৳ 0</b><small id="vacationPackageEstimateMeta">Select dates and hotel to calculate.</small></div>
+        </div>
+      </div>
+      <div id="vacationPackageError" class="auto-package-error" role="alert"></div>
+    </div>
+    <div class="modal-foot"><div class="auto-package-footnote">Save creates a Draft. Confirm the hotel availability and rates before sending a quotation.</div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationPackageModal')">Cancel</button><button class="btn btn-primary" onclick="saveVacationPackage()">💾 Save Vacation Draft</button></div></div>
+  </div>
+</div>
+
 <div class="modal-bg" id="autoPackageModal">
   <div class="modal auto-package-modal">
     <div class="modal-head auto-package-head">
@@ -2023,6 +2115,7 @@ Cancellation within 24 hours: No refund</textarea></div>
 <script src="assets/js/pages/business/performance.js"></script>
 <script src="assets/js/pages/business/tasks.js"></script>
 <script src="assets/js/pages/business/documents.js"></script>
+<script src="assets/js/modules/vacation.js"></script>
 
 <!-- 7. OUTPUT -->
 <script src="assets/js/output/print-quotation.js"></script>

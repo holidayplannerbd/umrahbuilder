@@ -42,9 +42,10 @@ async function init() {
       }
     };
 
-    const [mk, md, f, t, v, z, sv, p, c, vend, pay, fu, dle] = await Promise.all([
+    const [mk, md, vh, f, t, v, z, sv, p, c, vend, pay, fu, dle] = await Promise.all([
       getForAdmin(STORES.makkahHotels),
       getForAdmin(STORES.madinahHotels),
+      getForAdmin(STORES.vacationHotels),
       getForAdmin(STORES.flights),
       getForAdmin(STORES.transports),
       getForAdmin(STORES.visas),
@@ -58,7 +59,7 @@ async function init() {
       getForAdmin(STORES.dailyLeadEntries)
     ]);
 
-    STORE.makkahHotels = mk; STORE.madinahHotels = md; STORE.flights = f;
+    STORE.makkahHotels = mk; STORE.madinahHotels = md; STORE.vacationHotels = vh; STORE.flights = f;
     STORE.transports = t; STORE.visas = v; STORE.ziyarah = z; STORE.services = sv;
     STORE.packages = p; STORE.customers = c; STORE.vendors = vend;
     STORE.payments = pay; STORE.followups = fu; STORE.dailyLeadEntries = dle;

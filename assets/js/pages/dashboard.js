@@ -421,9 +421,9 @@ async function renderDashboard() {
 function updateCharts() {
   const allPackages = STORE.packages;
 
-  const types = { Economy: 0, Standard: 0, Premium: 0, Ramadan: 0 };
+  const types = { Economy: 0, Standard: 0, Premium: 0, Ramadan: 0, Vacation: 0 };
   allPackages.forEach(p => {
-    const t = p.type || 'Standard';
+    const t = p.packageKind === 'vacation' ? 'Vacation' : p.type || 'Standard';
     if (types[t] !== undefined) types[t]++;
   });
 
@@ -431,6 +431,7 @@ function updateCharts() {
   if ($('legendEconomy')) $('legendEconomy').textContent = types.Economy;
   if ($('legendPremium')) $('legendPremium').textContent = types.Premium;
   if ($('legendRamadan')) $('legendRamadan').textContent = types.Ramadan;
+  if ($('legendVacation')) $('legendVacation').textContent = types.Vacation;
 
   const donutEl = document.getElementById('typeChart');
   if (donutEl) {
@@ -449,8 +450,8 @@ function updateCharts() {
       typeChartInstance = new Chart(donutEl, {
         type: 'doughnut',
         data: {
-          labels: ['Standard', 'Economy', 'Premium', 'Ramadan'],
-          datasets: [{ data: [types.Standard, types.Economy, types.Premium, types.Ramadan], backgroundColor: ['#f97316', '#3b82f6', '#a855f7', '#22c55e'], borderWidth: 0, hoverOffset: 8 }]
+          labels: ['Standard', 'Economy', 'Premium', 'Ramadan', 'Vacation'],
+          datasets: [{ data: [types.Standard, types.Economy, types.Premium, types.Ramadan, types.Vacation], backgroundColor: ['#f97316', '#3b82f6', '#a855f7', '#22c55e', '#06b6d4'], borderWidth: 0, hoverOffset: 8 }]
         },
         options: { cutout: '72%', plugins: { legend: { display: false } }, responsive: true, maintainAspectRatio: false }
       });

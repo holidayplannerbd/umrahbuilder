@@ -116,19 +116,19 @@ function renderReports() {
   const typeCanvas = document.getElementById('reportTypeChart');
   if (typeCanvas) {
     if (reportTypeChart) reportTypeChart.destroy();
-    const types = { Economy: 0, Standard: 0, Premium: 0, Ramadan: 0 };
+    const types = { Economy: 0, Standard: 0, Premium: 0, Ramadan: 0, Vacation: 0 };
     pkgs.forEach(p => {
-      const t = p.type || 'Standard';
+      const t = p.packageKind === 'vacation' ? 'Vacation' : p.type || 'Standard';
       if (types[t] !== undefined) types[t]++;
     });
 
     reportTypeChart = new Chart(typeCanvas, {
       type: 'doughnut',
       data: {
-        labels: ['Standard', 'Economy', 'Premium', 'Ramadan'],
+        labels: ['Standard', 'Economy', 'Premium', 'Ramadan', 'Vacation'],
         datasets: [{
-          data: [types.Standard, types.Economy, types.Premium, types.Ramadan],
-          backgroundColor: ['#f97316', '#3b82f6', '#a855f7', '#22c55e'],
+          data: [types.Standard, types.Economy, types.Premium, types.Ramadan, types.Vacation],
+          backgroundColor: ['#f97316', '#3b82f6', '#a855f7', '#22c55e', '#06b6d4'],
           borderWidth: 0
         }]
       },
@@ -146,7 +146,8 @@ function renderReports() {
         '<div class="an-legend-row"><span class="name"><span class="an-legend-dot" style="background:#f97316"></span>Standard</span><span class="val">' + types.Standard + '</span></div>' +
         '<div class="an-legend-row"><span class="name"><span class="an-legend-dot" style="background:#3b82f6"></span>Economy</span><span class="val">' + types.Economy + '</span></div>' +
         '<div class="an-legend-row"><span class="name"><span class="an-legend-dot" style="background:#a855f7"></span>Premium</span><span class="val">' + types.Premium + '</span></div>' +
-        '<div class="an-legend-row"><span class="name"><span class="an-legend-dot" style="background:#22c55e"></span>Ramadan</span><span class="val">' + types.Ramadan + '</span></div>';
+        '<div class="an-legend-row"><span class="name"><span class="an-legend-dot" style="background:#22c55e"></span>Ramadan</span><span class="val">' + types.Ramadan + '</span></div>' +
+        '<div class="an-legend-row"><span class="name"><span class="an-legend-dot" style="background:#06b6d4"></span>Vacation</span><span class="val">' + types.Vacation + '</span></div>';
     }
   }
 
