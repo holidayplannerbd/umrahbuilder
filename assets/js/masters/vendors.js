@@ -311,7 +311,6 @@ async function saveVendorSetup() {
       updatedAt: Date.now()
     };
     await dbSave(STORES.vendors, data);
-    await syncOdooAfterSave('syncOdooVendor', { vendorId: String(data.id) }, 'Vendor');
     STORE.vendors = await dbGetAll(STORES.vendors);
 
     /* Auto-link vendor hotel items to master hotels */
@@ -379,6 +378,7 @@ function deleteVendor(id) {
   const v = STORE.vendors.find(x => x.id === id);
   if (!v) return;
   confirmDelete(`Delete vendor "${v.name}"?`, async () => {
+    if (await isOdooRecordLinked('vendor', id, 'Vendor')) return;
     STORE.vendors = STORE.vendors.filter(x => x.id !== id);
     await dbDelete(STORES.vendors, id);
     STORE.vendors = await dbGetAll(STORES.vendors);
@@ -1227,6 +1227,7 @@ async function deletePayment(customerId, paymentId) {
 
 async function deleteVendorPayment(vendorId, paymentId) {
   confirmDelete('Delete this vendor payment?', async () => {
+    if (await isOdooRecordLinked('payment', paymentId, 'Vendor payment')) return;
     const v = STORE.vendors.find(x => x.id === vendorId);
     if (!v) return;
     v.payments = (v.payments || []).filter(p => p.id !== paymentId);

@@ -359,7 +359,6 @@ async function savePackage() {
     };
 
     await dbSave(STORES.packages, data);
-    await syncOdooAfterSave('syncOdooPackage', { packageId: String(data.id) }, 'Package');
     STORE.packages = await dbGetAll(STORES.packages);
 
     hideLoading();

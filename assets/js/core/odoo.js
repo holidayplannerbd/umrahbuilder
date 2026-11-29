@@ -1,5 +1,15 @@
 let odooCatalog = null;
 let savedOdooSettings = null;
+let odooSyncInProgress = false;
+const ODOO_PAYMENT_METHODS = [
+  ['Cash', 'odooPayJournalCash'],
+  ['Bank Transfer', 'odooPayJournalBankTransfer'],
+  ['bKash', 'odooPayJournalBkash'],
+  ['Nagad', 'odooPayJournalNagad'],
+  ['Rocket', 'odooPayJournalRocket'],
+  ['Cheque', 'odooPayJournalCheque'],
+  ['Other', 'odooPayJournalOther']
+];
 
 async function callOdooFunction(name, data = {}) {
   const workerUrl = String(window.ODOO_WORKER_URL || '').replace(/\/+$/, '');
@@ -85,9 +95,15 @@ function applySavedOdooSettings() {
   const settings = savedOdooSettings || {};
   setOdooSelectOptions(
     'odooProductId',
-    odooCatalog.products,
+    odooCatalog.products.filter(product => product.sale_ok),
     'Select service product',
     settings.productId
+  );
+  setOdooSelectOptions(
+    'odooExpenseProductId',
+    odooCatalog.products.filter(product => product.purchase_ok),
+    'Select purchase expense product',
+    settings.expenseProductId
   );
   setOdooSelectOptions(
     'odooSalesJournalId',
@@ -95,86 +111,159 @@ function applySavedOdooSettings() {
     'Select sales journal',
     settings.salesJournalId
   );
+  setOdooSelectOptions(
+    'odooPurchaseJournalId',
+    odooCatalog.journals.filter(journal => journal.type === 'purchase'),
+    'Select Purchase journal',
+    settings.purchaseJournalId
+  );
+  ODOO_PAYMENT_METHODS.forEach(([method, elementId]) => {
+    setOdooSelectOptions(
+      elementId,
+      odooCatalog.journals.filter(journal => ['bank', 'cash'].includes(journal.type)),
+      'Select Cash/Bank journal',
+      settings.paymentJournals?.[method]
+    );
+  });
 }
 
-async function syncAllOdooCustomers() {
+async function syncAllOdooData() {
+  if (odooSyncInProgress) {
+    toast('An Odoo sync is already running. Wait for its report before starting another.', 'warning');
+    return;
+  }
   if (!isAdmin()) {
-    toast('Only Admin can sync existing customers.', 'error');
+    toast('Only Admin can sync all accounting data to Odoo.', 'error');
     return;
   }
-  try {
-    STORE.customers = await dbGetAll(STORES.customers);
-  } catch (error) {
-    console.error('Could not refresh the customer list:', error);
-    setOdooStatus(`Could not load Builder customers: ${error.message}`, true);
-    toast(`Could not load Builder customers: ${error.message}`, 'error');
+  if (!savedOdooSettings?.connected) {
+    toast('Connect to Odoo and save the Sales, Purchase, and expense mappings first.', 'error');
     return;
   }
-  const customers = Array.isArray(STORE.customers) ? STORE.customers : [];
-  if (!customers.length) {
-    setOdooStatus('No customers found in this Umrah Builder account.', true);
-    toast('No customers found in this account.', 'error');
-    return;
-  }
-  setOdooStatus(`Syncing ${customers.length} existing customers to Odoo…`);
-  try {
-    const result = await callOdooFunction('syncAllOdooCustomers', { customers });
-    setOdooStatus(`Customer sync complete: ${result.synced} synced, ${result.skipped} skipped, ${result.total} total.`);
-    toast(`✅ ${result.synced} customers synced to Odoo`);
-  } catch (error) {
-    console.error('Existing customer sync failed:', error);
-    setOdooStatus(`Customer sync failed: ${error.message}`, true);
-    toast(`Customer sync failed: ${error.message}`, 'error');
-  }
-}
+  if (!window.confirm(
+    'This will create or update Builder contacts, CRM leads, invoices, vendor bills, payments, and refunds in Odoo. Posted accounting entries will not be overwritten. Continue?'
+  )) return;
 
-async function syncExistingOdooLeadsAndPackages() {
-  if (!isAdmin()) {
-    toast('Only Admin can sync existing leads and packages.', 'error');
-    return;
-  }
+  odooSyncInProgress = true;
   try {
-    const [leads, packages] = await Promise.all([
+    const [customers, vendors, leads, packages, documents, refunds] = await Promise.all([
+      dbGetAll(STORES.customers),
+      dbGetAll(STORES.vendors),
       dbGetAll(STORES.followups),
-      dbGetAll(STORES.packages)
+      dbGetAll(STORES.packages),
+      dbGetSetting('documents'),
+      dbGetSetting('refunds')
     ]);
+    STORE.customers = customers;
+    STORE.vendors = vendors;
     STORE.followups = leads;
     STORE.packages = packages;
-    const records = [
-      ...leads.map(record => ({ type: 'lead', id: record.id, label: record.name || 'Lead' })),
-      ...packages.map(record => ({ type: 'package', id: record.id, label: record.name || 'Package' }))
-    ];
-    if (!records.length) {
-      setOdooStatus('No existing leads or packages found in this Umrah Builder account.', true);
-      toast('No existing leads or packages found.', 'error');
+    const invoices = Array.isArray(documents) ? documents.filter(record => record.invoiceData) : [];
+    const refundRecords = Array.isArray(refunds) ? refunds : [];
+    const tasks = [];
+    customers.forEach(record => tasks.push({
+      label: `Customer ${record.customerName || record.id}`,
+      name: 'syncOdooContact',
+      data: { customerId: String(record.id) }
+    }));
+    vendors.forEach(record => tasks.push({
+      label: `Vendor ${record.name || record.id}`,
+      name: 'syncOdooVendor',
+      data: { vendorId: String(record.id) }
+    }));
+    leads.forEach(record => tasks.push({
+      label: `Lead ${record.name || record.id}`,
+      name: 'syncOdooLead',
+      data: { leadId: String(record.id) }
+    }));
+    packages.forEach(record => tasks.push({
+      label: `Package ${record.refNo || record.name || record.id}`,
+      name: 'syncOdooPackage',
+      data: { packageId: String(record.id) }
+    }));
+    invoices.forEach(record => tasks.push({
+      label: `Invoice ${record.invoiceData.invoiceNo || record.id}`,
+      name: 'syncOdooInvoice',
+      data: { invoiceId: String(record.id) }
+    }));
+    packages.forEach(record => tasks.push({
+      label: `Vendor bills for ${record.refNo || record.name || record.id}`,
+      name: 'syncOdooPackageVendorBills',
+      data: { packageId: String(record.id) }
+    }));
+    customers.forEach(customer => (customer.payments || []).forEach(payment => tasks.push({
+      label: `Customer payment ${payment.id}`,
+      name: 'syncOdooPayment',
+      data: { customerId: String(customer.id), paymentId: String(payment.id) }
+    })));
+    const packagesWithRecordedPayments = new Set(
+      customers.flatMap(customer => customer.payments || [])
+        .map(payment => String(payment.packageId || ''))
+        .filter(Boolean)
+    );
+    packages
+      .filter(record => Number(record.advanceAmount || 0) > 0
+        && !packagesWithRecordedPayments.has(String(record.id)))
+      .forEach(record => tasks.push({
+        label: `Advance for ${record.refNo || record.name || record.id}`,
+        name: 'syncOdooPackageAdvance',
+        data: { packageId: String(record.id) }
+      }));
+    vendors.forEach(vendor => (vendor.payments || []).forEach(payment => tasks.push({
+      label: `Vendor payment ${payment.id}`,
+      name: 'syncOdooVendorPayment',
+      data: { vendorId: String(vendor.id), paymentId: String(payment.id) }
+    })));
+    refundRecords.forEach(refund => tasks.push({
+      label: `Refund ${refund.id}`,
+      name: 'syncOdooRefund',
+      data: { refundId: String(refund.id) }
+    }));
+
+    if (!tasks.length) {
+      setOdooStatus('No Builder records were found to sync.', true);
+      toast('No Builder records were found to sync.', 'warning');
       return;
     }
 
-    let synced = 0;
-    const failed = [];
-    for (let index = 0; index < records.length; index++) {
-      const record = records[index];
-      setOdooStatus(`Syncing existing leads and packages: ${index + 1}/${records.length}…`);
+    const resultCounts = { synced: 0, skipped: 0 };
+    const issues = [];
+    const recordResult = (result, label) => {
+      if (Array.isArray(result?.results)) {
+        result.results.forEach(item => recordResult(item, `${label} · ${item.vendorId || item.label || 'record'}`));
+      } else if (result?.error) {
+        issues.push(`${label}: ${result.error}`);
+      } else if (result?.skipped) {
+        resultCounts.skipped++;
+        issues.push(`${label}: ${result.reason || 'Skipped by Odoo.'}`);
+      } else {
+        resultCounts.synced++;
+      }
+    };
+
+    for (let index = 0; index < tasks.length; index++) {
+      const task = tasks[index];
+      setOdooStatus(`Syncing Odoo records ${index + 1}/${tasks.length}: ${task.label}…`);
       try {
-        await callOdooFunction(
-          record.type === 'lead' ? 'syncOdooLead' : 'syncOdooPackage',
-          { [record.type === 'lead' ? 'leadId' : 'packageId']: String(record.id) }
-        );
-        synced++;
+        const result = await callOdooFunction(task.name, task.data);
+        recordResult(result, task.label);
       } catch (error) {
-        failed.push(`${record.type} ${record.label}: ${error.message}`);
-        console.error(`Existing Odoo ${record.type} sync failed for ${record.id}:`, error);
+        issues.push(`${task.label}: ${error.message}`);
+        console.error(`Odoo sync failed for ${task.label}:`, error);
       }
     }
 
-    const message = `Existing leads/packages sync complete: ${synced} synced, ${failed.length} failed, ${records.length} total.`;
-    setOdooStatus(failed.length ? `${message} First error: ${failed[0]}` : message, failed.length > 0);
-    if (failed.length) toast(message, 'error');
-    else toast(`✅ ${synced} existing leads/packages synced to Odoo`);
+    const failed = issues.length - resultCounts.skipped;
+    const summary = `Odoo sync finished: ${resultCounts.synced} synced, ${resultCounts.skipped} skipped, ${failed} failed (${tasks.length} operations).`;
+    const details = issues.length ? ` First issues: ${issues.slice(0, 3).join(' | ')}` : '';
+    setOdooStatus(`${summary}${details}`, issues.length > 0);
+    toast(`${summary}${details}`, failed ? 'error' : resultCounts.skipped ? 'warning' : 'success');
   } catch (error) {
-    console.error('Could not load existing leads and packages:', error);
-    setOdooStatus(`Could not load existing leads and packages: ${error.message}`, true);
-    toast(`Could not load existing leads and packages: ${error.message}`, 'error');
+    console.error('Could not load Builder data for Odoo sync:', error);
+    setOdooStatus(`Could not load Builder data for Odoo sync: ${error.message}`, true);
+    toast(`Could not load Builder data for Odoo sync: ${error.message}`, 'error');
+  } finally {
+    odooSyncInProgress = false;
   }
 }
 
@@ -188,9 +277,14 @@ async function loadOdooIntegrationSettings() {
     savedOdooSettings = await callOdooFunction('getOdooSettings');
     if (odooCatalog) applySavedOdooSettings();
     if (savedOdooSettings.connected) {
-      setOdooStatus('Odoo sales mapping is configured. Customer payments stay in Umrah Builder.');
+      const unmapped = ODOO_PAYMENT_METHODS
+        .map(([method]) => method)
+        .filter(method => !savedOdooSettings.paymentJournals?.[method]);
+      setOdooStatus(unmapped.length
+        ? `Odoo sales/purchase mappings are configured. Map payment journals for: ${unmapped.join(', ')}.`
+        : 'Odoo accounting mappings are configured. Use Sync all to send Builder changes.');
     } else {
-      setOdooStatus('Configure the Odoo service product and sales journal to enable sync.');
+      setOdooStatus('Configure the Odoo sales product/journal and purchase expense product/journal before syncing.');
     }
   } catch (error) {
     setOdooStatus(`Odoo Worker is not ready: ${error.message}`, true);
@@ -198,7 +292,7 @@ async function loadOdooIntegrationSettings() {
 }
 
 async function testOdooConnection() {
-  setOdooStatus('Connecting to Odoo and loading products/sales journals…');
+  setOdooStatus('Connecting to Odoo and loading accounting options…');
   try {
     const connection = await callOdooFunction('testOdooConnection');
     const catalog = await callOdooFunction('getOdooCatalog');
@@ -207,41 +301,16 @@ async function testOdooConnection() {
       journals: catalog.journals || []
     };
     applySavedOdooSettings();
-    setOdooStatus(`Connected to ${connection.version}; loaded ${odooCatalog.products.length} service products and ${odooCatalog.journals.length} sales journals.`);
+    const salesProducts = odooCatalog.products.filter(product => product.sale_ok).length;
+    const purchaseProducts = odooCatalog.products.filter(product => product.purchase_ok).length;
+    const accountingJournals = odooCatalog.journals.filter(journal =>
+      ['sale', 'purchase', 'cash', 'bank'].includes(journal.type)
+    ).length;
+    setOdooStatus(`Connected to ${connection.version}; loaded ${salesProducts} sales products, ${purchaseProducts} purchase products, and ${accountingJournals} accounting journals.`);
   } catch (error) {
     console.error('Odoo connection test failed:', error);
     setOdooStatus(`Connection failed: ${error.message}`, true);
     toast(`Odoo connection failed: ${error.message}`, 'error');
-  }
-}
-
-async function syncAllOdooVendors() {
-  if (!isAdmin()) {
-    toast('Only Admin can sync existing vendors.', 'error');
-    return;
-  }
-  if (typeof dbGetAll === 'function') {
-    try {
-      STORE.vendors = await dbGetAll(STORES.vendors);
-    } catch (error) {
-      console.error('Could not refresh the vendor list:', error);
-    }
-  }
-  const vendors = Array.isArray(STORE.vendors) ? STORE.vendors : [];
-  if (!vendors.length) {
-    setOdooStatus('No vendors found in this Umrah Builder account.', true);
-    toast('No vendors found in this account.', 'error');
-    return;
-  }
-  setOdooStatus('Syncing existing vendors to Odoo…');
-  try {
-    const result = await callOdooFunction('syncAllOdooVendors', { vendors });
-    setOdooStatus(`Vendor sync complete: ${result.synced} synced, ${result.skipped} skipped, ${result.total} total.`);
-    toast(`✅ ${result.synced} vendors synced to Odoo`);
-  } catch (error) {
-    console.error('Existing vendor sync failed:', error);
-    setOdooStatus(`Vendor sync failed: ${error.message}`, true);
-    toast(`Vendor sync failed: ${error.message}`, 'error');
   }
 }
 
@@ -251,16 +320,20 @@ async function saveOdooIntegrationSettings() {
     return;
   }
   try {
-    await callOdooFunction('saveOdooSettings', {
-      productId: $('odooProductId')?.value || '',
-      salesJournalId: $('odooSalesJournalId')?.value || ''
+    const paymentJournals = {};
+    ODOO_PAYMENT_METHODS.forEach(([method, elementId]) => {
+      paymentJournals[method] = $(elementId)?.value || '';
     });
-    savedOdooSettings = {
-      productId: $('odooProductId').value,
-      salesJournalId: $('odooSalesJournalId').value,
-      connected: true
+    const settings = {
+      productId: $('odooProductId')?.value || '',
+      salesJournalId: $('odooSalesJournalId')?.value || '',
+      expenseProductId: $('odooExpenseProductId')?.value || '',
+      purchaseJournalId: $('odooPurchaseJournalId')?.value || '',
+      paymentJournals
     };
-    const message = 'Sales mapping saved. Customer payments stay in Umrah Builder.';
+    await callOdooFunction('saveOdooSettings', settings);
+    savedOdooSettings = { ...settings, connected: true };
+    const message = 'Full accounting mappings saved. Use Sync all to post current Builder records to Odoo.';
     setOdooStatus(message);
     toast(`✅ ${message}`);
   } catch (error) {

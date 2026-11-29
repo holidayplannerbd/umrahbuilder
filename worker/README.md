@@ -4,7 +4,7 @@ The Worker calls Odoo's JSON-2 API using the Odoo API key as a Bearer token and 
 
 ## Requirements
 
-- Odoo external API access and an integration user with CRM, Contacts, and Accounting permissions.
+- Odoo external API access and an integration user with CRM, Contacts, and Accounting permissions, including permission to create/post customer invoices, vendor bills, payments, and credit notes.
 - A Cloudflare account with Workers and Workers KV enabled. The free plan has usage limits; exceeding them may require a paid plan.
 - Node.js 22.12 or newer.
 
@@ -34,13 +34,16 @@ Copy the Worker URL printed by Wrangler (for example, `https://umrahbuilder-odoo
 
 Sign in as the app Admin, open **Settings → Odoo Integration**, and:
 
-1. Test the connection and load the available Odoo service products and Sales journals.
-2. Select an active service product with the intended income account and BDT sales taxes.
-3. Select a BDT Sales journal.
-4. Save the mapping. The service product and Sales journal are required.
+1. Test the connection and load available service products and Sales, Purchase, Cash, and Bank journals.
+2. Select an active Sales service product with the intended income account and BDT sales taxes, plus a BDT Sales journal.
+3. Select an active Purchase service product whose product category has the intended expense account, plus a BDT Purchase journal.
+4. Map each payment method used in Umrah Builder to the matching BDT Cash/Bank journal. Those journals must have the needed inbound/outbound payment methods.
+5. Save the mappings before syncing.
 
-To sync the vendors already stored in Umrah Builder, open Settings → Odoo Integration and select **Sync existing vendors to Odoo**. The operation creates or updates Odoo supplier contacts and safely reports duplicates or individual errors.
+## Manual accounting sync
 
-New follow-up and package inquiries sync to Odoo CRM. When a package status becomes Confirmed, Paid, Visa Processing, Ticketed, or Completed, the Worker creates and posts one customer invoice using the configured service product and Sales journal. Saved app invoices are also posted in Odoo. The Odoo Sales Order model is not required. Historical data can be imported using the corresponding Settings actions; confirmed bookings imported this way will create invoices. Vendor bills are postponed until a purchase journal and expense setup are configured. Customer and vendor payment records remain in Umrah Builder; no payment or bank journals are configured or synced.
+Saving Builder records does not automatically sync them. Admins can use **Sync all Builder data to Odoo** when ready. Each click processes existing and changed customers, vendors, follow-up leads, packages, saved invoices, package vendor bills, customer receipts, vendor payments, package advances, and refunds. The Worker processes records sequentially and reports synced, skipped, and failed items.
 
-The app prevents deleting linked packages, invoices, or customer payments; cancel or reverse linked accounting records in Odoo first.
+Confirmed packages create and post a customer invoice. Vendor costs are grouped into posted bills by assigned vendor and package; payment records are posted and reconciled with their linked invoice/bill when available. Refunds create a credit note and an outbound customer payment. A package's `advanceAmount` alone is not enough to create a cashflow entry: it must also exist as a dated, method-specific customer payment, otherwise the sync reports it without inventing Cash. Odoo calculates receivables, payables, cash/bank balances, and profit from the posted accounting entries and configured accounts/taxes; the app's summary values are not copied as journal totals.
+
+Vendor costs without a complete vendor assignment, payments without a mapped Cash/Bank journal, or payments whose linked invoice/bill has not synced are reported rather than silently discarded. Map vendors and payment methods, then click sync again. Repeating an unchanged sync is idempotent. Posted entries are never overwritten: edits to a posted Builder invoice, bill, payment, or refund require review/adjustment in Odoo.

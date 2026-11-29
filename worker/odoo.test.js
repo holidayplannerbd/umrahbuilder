@@ -117,6 +117,15 @@ test('Odoo link status reports whether an app payment is already synced', async 
               if (name === 'integrationLinks' && id === 'package_pkg-1') {
                 return { exists: true, data: () => ({ crmLeadId: 85 }) };
               }
+              if (name === 'integrationLinks' && id === 'partner_vendor_42') {
+                return { exists: true, data: () => ({ partnerId: 77, vendorBillIds: [600], vendorPaymentIds: [] }) };
+              }
+              if (name === 'integrationLinks' && id === 'partner_vendor_43') {
+                return { exists: true, data: () => ({ partnerId: 78, vendorBillIds: [], vendorPaymentIds: [] }) };
+              }
+              if (name === 'integrationLinks' && id === 'refund_refund-1') {
+                return { exists: true, data: () => ({ creditNoteId: 700 }) };
+              }
               return { exists: false, data: () => ({}) };
             }
           };
@@ -137,6 +146,27 @@ test('Odoo link status reports whether an app payment is already synced', async 
     ),
     { linked: true }
   );
+  assert.deepEqual(
+    await odoo.getLinkStatus(
+      { auth: { uid: 'user-1' }, data: { kind: 'vendor', id: '42' } },
+      { db }
+    ),
+    { linked: true }
+  );
+  assert.deepEqual(
+    await odoo.getLinkStatus(
+      { auth: { uid: 'user-1' }, data: { kind: 'vendor', id: '43' } },
+      { db }
+    ),
+    { linked: false }
+  );
+  assert.deepEqual(
+    await odoo.getLinkStatus(
+      { auth: { uid: 'user-1' }, data: { kind: 'refund', id: 'refund-1' } },
+      { db }
+    ),
+    { linked: true }
+  );
   await assert.rejects(
     odoo.getLinkStatus(
       { auth: { uid: 'user-1' }, data: { kind: 'unknown', id: '100' } },
@@ -146,33 +176,40 @@ test('Odoo link status reports whether an app payment is already synced', async 
   );
 });
 
-test('Odoo settings clear legacy payment journals and expose only Sales mappings', async () => {
+test('Odoo settings store sales, purchase, and payment journal mappings', async () => {
   const db = memoryDb({
     userProfiles: { 'user-1': { role: 'admin' } },
     integrationSettings: {
       odoo: {
         productId: 10,
         salesJournalId: 20,
+        expenseProductId: 11,
+        purchaseJournalId: 21,
         paymentJournals: { Cash: 30, 'Bank Transfer': 31 }
       }
     }
   });
   const request = {
     auth: { uid: 'user-1' },
-    data: { productId: '10', salesJournalId: '20' }
+    data: {
+      productId: '10',
+      salesJournalId: '20',
+      expenseProductId: '11',
+      purchaseJournalId: '21',
+      paymentJournals: { Cash: '30', 'Bank Transfer': '31' }
+    }
   };
 
   let settings = await odoo.getSettings(request, { db });
   assert.equal(settings.connected, true);
-  assert.equal(Object.prototype.hasOwnProperty.call(settings, 'paymentJournals'), false);
-  assert.deepEqual(db.records.integrationSettings.odoo.paymentJournals, {});
+  assert.deepEqual(settings.paymentJournals, { Cash: 30, 'Bank Transfer': 31 });
   assert.deepEqual(await odoo.saveSettings(request, { db }), { saved: true });
   settings = await odoo.getSettings(request, { db });
   assert.equal(settings.connected, true);
-  assert.equal(Object.prototype.hasOwnProperty.call(settings, 'paymentJournals'), false);
+  assert.deepEqual(settings.paymentJournals, { Cash: 30, 'Bank Transfer': 31 });
 });
 
-test('Odoo catalog returns Sales journals only', async () => {
+test('Odoo catalog returns sales, purchase, cash, and bank journals', async () => {
   const db = memoryDb({
     userProfiles: { 'user-1': { role: 'admin' } }
   });
@@ -189,7 +226,7 @@ test('Odoo catalog returns Sales journals only', async () => {
       { db, apiKey: 'test-secret' }
     );
     const journalRequest = requests.find(request => request.url.includes('/account.journal/search_read'));
-    assert.deepEqual(journalRequest.body.domain, [['type', '=', 'sale'], ['active', '=', true]]);
+    assert.deepEqual(journalRequest.body.domain, [['type', 'in', ['sale', 'purchase', 'cash', 'bank']], ['active', '=', true]]);
   } finally {
     global.fetch = originalFetch;
   }
@@ -394,6 +431,289 @@ test('Package with a legacy Odoo Sales Order is blocked from creating a duplicat
       ),
       /linked legacy Odoo Sales Order/
     );
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Confirmed package vendor costs create one posted Odoo vendor bill and stay idempotent', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    integrationSettings: {
+      odoo: { expenseProductId: 11, purchaseJournalId: 21 }
+    },
+    packages: {
+      'pkg-1': {
+        refNo: 'UB-1001',
+        status: 'Confirmed',
+        vendorTransportCost: 20000,
+        transports: [{ vendorId: 'vendor-1', vehicle: 'Hiace', vendorTotal: 20000 }]
+      }
+    },
+    vendors: {
+      'vendor-1': { name: 'Transport Supplier', phone: '+8801711111111' }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const parts = new URL(url).pathname.split('/');
+    const model = parts[parts.length - 2];
+    const method = parts[parts.length - 1];
+    const body = JSON.parse(options.body);
+    requests.push({ model, method, body });
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') {
+      return new Response(String(model === 'res.partner' ? 100 : 200), { status: 200 });
+    }
+    if (method === 'write' || method === 'action_post') return new Response('true', { status: 200 });
+    if (method === 'read') {
+      const values = {
+        'account.journal': [{ id: 21, name: 'Purchase', type: 'purchase', currency_id: [30, 'BDT'], company_id: [1, 'Company'] }],
+        'res.currency': [{ id: 30, name: 'BDT' }],
+        'product.product': [{ id: 11, name: 'Umrah Expense', type: 'service', purchase_ok: true, active: true }],
+        'account.move': [{ id: 200, amount_total: 20000, state: 'draft', partner_id: [100, 'Transport Supplier'] }]
+      };
+      return new Response(JSON.stringify(values[model] || []), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo call: ${model}.${method}`);
+  };
+
+  try {
+    const first = await odoo.syncPackageVendorBills(
+      { auth: { uid: 'user-1' }, data: { packageId: 'pkg-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const bill = requests.find(request => request.model === 'account.move' && request.method === 'create')
+      .body.vals_list[0];
+    assert.deepEqual(first, { results: [{ vendorId: 'vendor-1', billId: 200, alreadySynced: false }] });
+    assert.equal(bill.move_type, 'in_invoice');
+    assert.equal(bill.partner_id, 100);
+    assert.equal(bill.journal_id, 21);
+    assert.equal(bill.invoice_line_ids[0][2].price_unit, 20000);
+    assert.equal(requests.filter(request => request.model === 'account.move' && request.method === 'action_post').length, 1);
+
+    const repeated = await odoo.syncPackageVendorBills(
+      { auth: { uid: 'user-1' }, data: { packageId: 'pkg-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    assert.deepEqual(repeated, { results: [{ vendorId: 'vendor-1', billId: 200, alreadySynced: true }] });
+    assert.equal(requests.filter(request => request.model === 'account.move' && request.method === 'create').length, 1);
+    assert.deepEqual(db.records.integrationLinks['package_pkg-1'].vendorBillIds, [200]);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Customer payment sync posts and reconciles against the linked invoice', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    integrationSettings: {
+      odoo: { paymentJournals: { Cash: 30 } }
+    },
+    customers: {
+      'customer-1': {
+        customerName: 'Test Customer',
+        payments: [{ id: 'payment-1', amount: 10000, date: '2026-11-29', method: 'Cash', invoiceId: 'invoice-1' }]
+      }
+    },
+    integrationLinks: {
+      'partner_customer_customer-1': { partnerId: 100 },
+      'invoice_invoice-1': { invoiceId: 300, hash: 'test-invoice-hash' }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const parts = new URL(url).pathname.split('/');
+    const model = parts[parts.length - 2];
+    const method = parts[parts.length - 1];
+    const body = JSON.parse(options.body);
+    requests.push({ model, method, body });
+    if (method === 'search_read') {
+      if (model === 'account.move.line') {
+        const moveId = body.domain[0][2];
+        const id = Number(moveId) === 300 ? 301 : 302;
+        return new Response(JSON.stringify([{ id, account_id: [9, 'Receivable'], amount_residual: 10000 }]), { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    }
+    if (method === 'create') return new Response('500', { status: 200 });
+    if (method === 'write' || method === 'action_post' || method === 'reconcile') return new Response('true', { status: 200 });
+    if (method === 'read') {
+      const values = {
+        'account.journal': [{ id: 30, name: 'Cash', type: 'cash', currency_id: [31, 'BDT'], company_id: [1, 'Company'], inbound_payment_method_line_ids: [40], outbound_payment_method_line_ids: [41] }],
+        'res.currency': [{ id: 31, name: 'BDT' }],
+        'account.move': [{ id: 300, state: 'posted', amount_residual: 50000, partner_id: [100, 'Test Customer'] }],
+        'account.payment': [{ id: 500, state: 'paid', move_id: [501, 'Payment Entry'] }]
+      };
+      return new Response(JSON.stringify(values[model] || []), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo call: ${model}.${method}`);
+  };
+
+  try {
+    const result = await odoo.syncPayment(
+      { auth: { uid: 'user-1' }, data: { customerId: 'customer-1', paymentId: 'payment-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const payment = requests.find(request => request.model === 'account.payment' && request.method === 'create')
+      .body.vals_list[0];
+    assert.deepEqual(result, { paymentId: 500, moveId: 300, alreadySynced: false });
+    assert.equal(payment.payment_type, 'inbound');
+    assert.equal(payment.partner_type, 'customer');
+    assert.equal(payment.payment_method_line_id, 40);
+    assert.equal(payment.amount, 10000);
+    assert.equal(requests.some(request => request.model === 'account.move.line' && request.method === 'reconcile'), true);
+    assert.equal(db.records.integrationLinks['payment_payment-1'].paymentId, 500);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Vendor payment sync posts and reconciles against the linked vendor bill', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'accountant' } },
+    integrationSettings: {
+      odoo: { paymentJournals: { 'Bank Transfer': 30 } }
+    },
+    vendors: {
+      'vendor-1': {
+        name: 'Transport Supplier',
+        payments: [{ id: 'vpay-1', amount: 20000, date: '2026-11-29', method: 'Bank Transfer', packageId: 'pkg-1' }]
+      }
+    },
+    integrationLinks: {
+      'partner_vendor_vendor-1': { partnerId: 100 },
+      'vendorBill_pkg-1-vendor-1': { billId: 400, hash: 'bill-hash' }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const parts = new URL(url).pathname.split('/');
+    const model = parts[parts.length - 2];
+    const method = parts[parts.length - 1];
+    const body = JSON.parse(options.body);
+    requests.push({ model, method, body });
+    if (method === 'search_read') {
+      if (model === 'account.move.line') {
+        const moveId = body.domain[0][2];
+        const id = Number(moveId) === 400 ? 401 : 402;
+        return new Response(JSON.stringify([{ id, account_id: [8, 'Payable'], amount_residual: 20000 }]), { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    }
+    if (method === 'create') return new Response('500', { status: 200 });
+    if (method === 'write' || method === 'action_post' || method === 'reconcile') return new Response('true', { status: 200 });
+    if (method === 'read') {
+      const values = {
+        'account.journal': [{ id: 30, name: 'Bank', type: 'bank', currency_id: [31, 'BDT'], company_id: [1, 'Company'], inbound_payment_method_line_ids: [40], outbound_payment_method_line_ids: [41] }],
+        'res.currency': [{ id: 31, name: 'BDT' }],
+        'account.move': [{ id: 400, state: 'posted', amount_residual: 20000, partner_id: [100, 'Transport Supplier'] }],
+        'account.payment': [{ id: 500, state: 'paid', move_id: [501, 'Payment Entry'] }]
+      };
+      return new Response(JSON.stringify(values[model] || []), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo call: ${model}.${method}`);
+  };
+
+  try {
+    const result = await odoo.syncVendorPayment(
+      { auth: { uid: 'user-1' }, data: { vendorId: 'vendor-1', paymentId: 'vpay-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const payment = requests.find(request => request.model === 'account.payment' && request.method === 'create')
+      .body.vals_list[0];
+    assert.deepEqual(result, { paymentId: 500, moveId: 400, alreadySynced: false });
+    assert.equal(payment.payment_type, 'outbound');
+    assert.equal(payment.partner_type, 'supplier');
+    assert.equal(payment.payment_method_line_id, 41);
+    assert.equal(payment.amount, 20000);
+    assert.equal(requests.some(request => request.model === 'account.move.line' && request.method === 'reconcile'), true);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Refund sync posts an Odoo credit note and reconciles its outbound payment', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    integrationSettings: {
+      odoo: { productId: 10, salesJournalId: 20, paymentJournals: { Cash: 30 } }
+    },
+    customers: {
+      'customer-1': { customerName: 'Test Customer' }
+    },
+    settings: {
+      refunds: {
+        value: [{
+          id: 'refund-1',
+          customerId: 'customer-1',
+          customerName: 'Test Customer',
+          amount: 10000,
+          date: '2026-11-29',
+          method: 'Cash',
+          reason: 'Package cancellation'
+        }]
+      }
+    },
+    integrationLinks: {
+      'partner_customer_customer-1': { partnerId: 100 }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const parts = new URL(url).pathname.split('/');
+    const model = parts[parts.length - 2];
+    const method = parts[parts.length - 1];
+    const body = JSON.parse(options.body);
+    requests.push({ model, method, body });
+    if (method === 'search_read') {
+      if (model === 'account.move.line') {
+        const moveId = body.domain[0][2];
+        const id = Number(moveId) === 600 ? 603 : 604;
+        return new Response(JSON.stringify([{ id, account_id: [9, 'Receivable'], amount_residual: 10000 }]), { status: 200 });
+      }
+      return new Response('[]', { status: 200 });
+    }
+    if (method === 'create') {
+      return new Response(String(model === 'account.move' ? 600 : 601), { status: 200 });
+    }
+    if (method === 'write' || method === 'action_post' || method === 'reconcile') return new Response('true', { status: 200 });
+    if (method === 'read') {
+      const values = {
+        'account.journal': [
+          { id: 20, name: 'Sales', type: 'sale', currency_id: [31, 'BDT'], company_id: [1, 'Company'] },
+          { id: 30, name: 'Cash', type: 'cash', currency_id: [31, 'BDT'], company_id: [1, 'Company'], inbound_payment_method_line_ids: [40], outbound_payment_method_line_ids: [41] }
+        ],
+        'res.currency': [{ id: 31, name: 'BDT' }],
+        'product.product': [{ id: 10, name: 'Umrah Package', type: 'service', sale_ok: true, active: true }],
+        'account.move': [{ id: 600, state: 'posted', amount_total: 10000, amount_residual: 10000, partner_id: [100, 'Test Customer'] }],
+        'account.payment': [{ id: 601, state: 'paid', move_id: [602, 'Refund Payment'] }]
+      };
+      const rows = values[model] || [];
+      return new Response(JSON.stringify(body.ids ? rows.filter(row => body.ids.includes(row.id)) : rows), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo call: ${model}.${method}`);
+  };
+
+  try {
+    const result = await odoo.syncRefund(
+      { auth: { uid: 'user-1' }, data: { refundId: 'refund-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const creditNote = requests.find(request => request.model === 'account.move' && request.method === 'create')
+      .body.vals_list[0];
+    const payment = requests.find(request => request.model === 'account.payment' && request.method === 'create')
+      .body.vals_list[0];
+    assert.deepEqual(result, { creditNoteId: 600, paymentId: 601, moveId: 600, alreadySynced: false });
+    assert.equal(creditNote.move_type, 'out_refund');
+    assert.equal(creditNote.invoice_line_ids[0][2].price_unit, 10000);
+    assert.equal(payment.payment_type, 'outbound');
+    assert.equal(payment.payment_method_line_id, 41);
+    assert.equal(requests.some(request => request.model === 'account.move.line' && request.method === 'reconcile'), true);
   } finally {
     global.fetch = originalFetch;
   }
@@ -619,6 +939,59 @@ test('Customer sync carries passport, nationality, and national ID into Odoo con
   }
 });
 
-test('Odoo customer payment sync is disabled', () => {
-  assert.equal(odoo.syncPayment, undefined);
+test('Customer payment sync reports missing journal mappings instead of silently dropping a receipt', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    integrationSettings: { odoo: { paymentJournals: {} } },
+    customers: {
+      'customer-1': {
+        customerName: 'Test Customer',
+        payments: [{ id: 'payment-1', amount: 10000, method: 'Cash' }]
+      }
+    }
+  });
+  const result = await odoo.syncPayment(
+    { auth: { uid: 'user-1' }, data: { customerId: 'customer-1', paymentId: 'payment-1' } },
+    { db, apiKey: 'test-secret' }
+  );
+  assert.deepEqual(result, {
+    skipped: true,
+    reason: 'No Odoo journal is mapped for Cash payments.'
+  });
+});
+
+test('Package advances without explicit customer payment records are reported instead of posted as Cash', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    packages: { 'package-1': { advanceAmount: 5000, customerId: 'customer-1' } },
+    customers: { 'customer-1': { payments: [] } }
+  });
+
+  const result = await odoo.syncPackageAdvance(
+    { auth: { uid: 'user-1' }, data: { packageId: 'package-1' } },
+    { db }
+  );
+
+  assert.equal(result.skipped, true);
+  assert.match(result.reason, /no explicit customer payment record/);
+});
+
+test('Package advance is not duplicated when a customer payment is already recorded', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    packages: { 'package-1': { advanceAmount: 5000, customerId: 'customer-1' } },
+    customers: {
+      'customer-1': {
+        payments: [{ id: 'payment-1', packageId: 'package-1', amount: 5000, date: '2025-01-01', method: 'Cash' }]
+      }
+    }
+  });
+
+  const result = await odoo.syncPackageAdvance(
+    { auth: { uid: 'user-1' }, data: { packageId: 'package-1' } },
+    { db }
+  );
+
+  assert.equal(result.skipped, true);
+  assert.match(result.reason, /will sync using its saved date and method/);
 });

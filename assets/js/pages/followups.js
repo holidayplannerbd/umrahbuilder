@@ -604,7 +604,6 @@ async function saveFollowSetup() {
     };
 
     await dbSave(STORES.followups, data);
-    await syncOdooAfterSave('syncOdooLead', { leadId: String(data.id) }, 'CRM lead');
     STORE.followups = await dbGetAll(STORES.followups);
     hideLoading();
     closeModal('followSetupModal');

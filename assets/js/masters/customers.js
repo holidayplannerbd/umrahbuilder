@@ -62,7 +62,6 @@ async function saveCustomerSetup() {
       updatedAt: Date.now()
     };
     await dbSave(STORES.customers, data);
-    await syncOdooAfterSave('syncOdooContact', { customerId: String(data.id) }, 'Customer');
     STORE.customers = await dbGetAll(STORES.customers);
     hideLoading();
     closeModal('customerSetupModal');

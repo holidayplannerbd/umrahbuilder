@@ -493,6 +493,7 @@ async function saveRefund() {
 
 async function deleteRefund(id) {
   confirmDelete('Delete this refund entry?', async () => {
+    if (await isOdooRecordLinked('refund', id, 'Refund')) return;
     refundsCache = refundsCache.filter(r => r.id !== id);
     await saveRefunds();
     renderAccounts();
@@ -1502,11 +1503,6 @@ async function saveAndPrintInvoice() {
       docsCache.push(record);
     }
     await saveDocs();
-    await syncOdooAfterSave(
-      'syncOdooInvoice',
-      { invoiceId: String(record.id) },
-      'Invoice'
-    );
     $('invId').value = record.id;
     $('invPaymentId').value = '';
     $('invPaid').value = '';
