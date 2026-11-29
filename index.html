@@ -1250,11 +1250,11 @@ Cancellation within 24 hours: No refund</textarea></div>
       <button class="close-btn" onclick="closeModal('autoPackageModal')">✕</button>
     </div>
     <div class="modal-body">
-      <p class="auto-package-intro">ভ্রমণের তথ্য দিন—Generate Package চাপলে সরাসরি Packages list-এ save হবে।</p>
+      <p class="auto-package-intro">ভ্রমণের তথ্য দিন, optional details যোগ করুন, তারপর review করে Draft হিসেবে save করুন।</p>
       <div class="auto-stepper" aria-label="Package creation steps">
         <button type="button" class="auto-stepper-item is-active" data-step="1" aria-current="step" onclick="goToAutoPackageStep(1)"><span>1</span><b>Trip & Pax</b></button>
         <button type="button" class="auto-stepper-item" data-step="2" onclick="goToAutoPackageStep(2)"><span>2</span><b>Hotels</b></button>
-        <button type="button" class="auto-stepper-item" data-step="3" onclick="goToAutoPackageStep(3)"><span>3</span><b>Review & Save</b></button>
+        <button type="button" class="auto-stepper-item" data-step="3" onclick="goToAutoPackageStep(3)"><span>3</span><b>Review & Confirm</b></button>
       </div>
       <section class="auto-step-panel" data-auto-panel="1">
         <div class="auto-package-section">
@@ -1284,6 +1284,10 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Children</label><input type="number" id="autoPaxChild" min="0" value="0" oninput="renderAutoServiceEntries();renderAutoHotelRoomRates();renderAutoPackageEstimate();renderAutoHotelBudgetMatches()"></div>
             <div class="field"><label>Infants</label><input type="number" id="autoPaxInfant" min="0" value="0" oninput="renderAutoServiceEntries();renderAutoHotelRoomRates();renderAutoPackageEstimate();renderAutoHotelBudgetMatches()"></div>
           </div>
+        </div>
+        <div class="auto-quick-start">
+          <div><b>দ্রুত package বানাতে চান?</b><small>Hotel ও extra service পরে যোগ করুন; আগে basic package review করুন।</small></div>
+          <button type="button" class="btn btn-secondary" onclick="quickReviewAutoPackage()">Quick review →</button>
         </div>
       </section>
       <section class="auto-step-panel" data-auto-panel="2" hidden>
@@ -1370,7 +1374,7 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="auto-package-section auto-summary-section">
           <h3>📋 Package Summary</h3>
           <div id="autoPackageSummary" class="auto-package-summary" aria-live="polite"></div>
-          <p class="auto-summary-note">এটি save করার আগে summary, quotation preview নয়। Generate চাপলে package সরাসরি Packages list-এ save হবে।</p>
+          <p class="auto-summary-note">Review শেষে আলাদা করে confirm করলে package Draft হিসেবে save হবে; customer-কে quotation পাঠানো হবে না।</p>
         </div>
         <div class="auto-package-section">
           <h3>🧮 Live Estimate</h3>
@@ -1387,6 +1391,10 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div id="autoRateWarnings" class="auto-rate-warnings" role="status"></div>
           <p class="auto-estimate-note">Hotel price master rate অথবা এখানে দেওয়া manual rate থেকে calculate হবে। VAT ও final total Builder-এ calculate হবে; Adult profit পুরো package total-এ যুক্ত হবে। সব rate যাচাই না করে estimate-কে final quotation ধরবেন না।</p>
         </div>
+        <div class="auto-save-confirmation" id="autoPackageSaveConfirmation" hidden role="status" aria-live="polite">
+          <span class="auto-save-confirmation-icon" aria-hidden="true">✓</span>
+          <div><b>সব ঠিক আছে?</b><small>Confirm করলে package-টি Draft হিসেবে Packages list-এ save হবে। পরে edit বা quotation তৈরি করতে পারবেন।</small></div>
+        </div>
       </section>
       <div class="auto-package-error" id="autoPackageError" role="alert"></div>
     </div>
@@ -1395,7 +1403,9 @@ Cancellation within 24 hours: No refund</textarea></div>
       <div class="right-actions auto-wizard-actions">
         <button class="btn btn-secondary" onclick="closeModal('autoPackageModal')">Cancel</button>
         <button type="button" class="btn btn-primary" id="autoPackageNext" onclick="advanceAutoPackageStep()">Continue to Hotels →</button>
-        <button class="btn btn-primary auto-package-submit" id="autoPackageSubmit" onclick="generateAutoPackage()" hidden>✨ Generate Package</button>
+        <button type="button" class="btn btn-primary auto-package-submit" id="autoPackageSubmit" onclick="reviewAutoPackageBeforeSave()" hidden>Continue to Confirm</button>
+        <button type="button" class="btn btn-secondary" id="autoPackageBackToReview" onclick="setAutoPackageSaveConfirmation(false)" hidden>Back to review</button>
+        <button type="button" class="btn btn-primary" id="autoPackageSaveDraft" onclick="generateAutoPackage()" hidden>Save as Draft</button>
       </div>
     </div>
   </div>

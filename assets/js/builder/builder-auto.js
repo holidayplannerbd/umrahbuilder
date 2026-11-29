@@ -416,6 +416,7 @@ function openAutoPackageModal() {
 
 function showAutoPackageStep(step) {
   const currentStep = Math.min(3, Math.max(1, step));
+  setAutoPackageSaveConfirmation(false);
   document.querySelectorAll('[data-auto-panel]').forEach(panel => {
     panel.hidden = Number(panel.dataset.autoPanel) !== currentStep;
   });
@@ -433,14 +434,27 @@ function showAutoPackageStep(step) {
     nextButton.textContent = currentStep === 1 ? 'Continue to Hotels →' : 'Review Package →';
   }
   if (submitButton) submitButton.hidden = currentStep !== 3;
+  if (submitButton) submitButton.textContent = 'Continue to Confirm';
   const footnote = $('autoPackageFootnote');
   if (footnote) {
     footnote.textContent = currentStep === 1
       ? 'Trip, passenger ও customer-এর তথ্য দিন; hotel ও service optional.'
       : currentStep === 2
         ? 'Hotel optional; নির্বাচন করলে city-র nights ও room rate মিলিয়ে নিন.'
-        : 'Generate করলে package list-এ save হবে; পরে click করে preview দেখুন.';
+        : 'Summary ও rate warning দেখে package-টি Draft হিসেবে save করুন.';
   }
+}
+
+function setAutoPackageSaveConfirmation(isVisible) {
+  const confirmation = $('autoPackageSaveConfirmation');
+  const reviewButton = $('autoPackageSubmit');
+  const backButton = $('autoPackageBackToReview');
+  const saveButton = $('autoPackageSaveDraft');
+  const isReviewStep = Number(document.querySelector('.auto-stepper-item.is-active')?.dataset.step) === 3;
+  if (confirmation) confirmation.hidden = !isVisible;
+  if (reviewButton) reviewButton.hidden = !isReviewStep || isVisible;
+  if (backButton) backButton.hidden = !isReviewStep || !isVisible;
+  if (saveButton) saveButton.hidden = !isReviewStep || !isVisible;
 }
 
 function goToAutoPackageStep(step) {
@@ -449,6 +463,40 @@ function goToAutoPackageStep(step) {
   showAutoPackageStep(step);
   $('autoPackageModal')?.querySelector('.modal-body')?.scrollTo({ top: 0, behavior: 'smooth' });
   renderAutoPackageEstimate();
+}
+
+function quickReviewAutoPackage() {
+  const error = getAutoPackageStepError(1);
+  const errorElement = $('autoPackageError');
+  if (error) {
+    errorElement.textContent = error;
+    errorElement.classList.add('act');
+    errorElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  errorElement.textContent = '';
+  errorElement.classList.remove('act');
+  showAutoPackageStep(3);
+  renderAutoPackageEstimate();
+  $('autoPackageModal')?.querySelector('.modal-body')?.scrollTo({ top: 0, behavior: 'smooth' });
+}
+
+function reviewAutoPackageBeforeSave() {
+  const errorElement = $('autoPackageError');
+  for (let step = 1; step <= 3; step++) {
+    const error = getAutoPackageStepError(step);
+    if (!error) continue;
+    showAutoPackageStep(step);
+    errorElement.textContent = error;
+    errorElement.classList.add('act');
+    errorElement.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+  errorElement.textContent = '';
+  errorElement.classList.remove('act');
+  renderAutoPackageEstimate();
+  setAutoPackageSaveConfirmation(true);
+  $('autoPackageSaveConfirmation')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function advanceAutoPackageStep() {
@@ -1307,9 +1355,9 @@ function generateAutoPackage() {
     return;
   }
 
-  const submit = $('autoPackageSubmit');
-  submit.disabled = true;
-  submit.textContent = '⏳ Saving package...';
+  const saveButton = $('autoPackageSaveDraft');
+  saveButton.disabled = true;
+  saveButton.textContent = '⏳ Saving Draft...';
   closeModal('autoPackageModal');
   showLoading('Saving your package...');
 
@@ -1335,6 +1383,7 @@ function generateAutoPackage() {
       setVal('pkgCustomerPassport', selectedCustomer?.passport || '');
       setVal('pkgCustomerEmail', selectedCustomer?.email || '');
       setVal('pkgCustomerNationality', selectedCustomer?.nationality || 'Bangladeshi');
+      setVal('pkgStatus', 'Draft');
       setVal('markupType', 'fixed');
       setVal('markupPercent', 0);
       setVal('markupValue', totalAdultProfit);
@@ -1414,8 +1463,9 @@ function generateAutoPackage() {
       toast('Package save করা যায়নি: ' + e.message, 'error');
     } finally {
       hideLoading();
-      submit.disabled = false;
-      submit.textContent = '✨ Generate Package';
+      saveButton.disabled = false;
+      saveButton.textContent = 'Save as Draft';
+      setAutoPackageSaveConfirmation(false);
     }
   })();
 }

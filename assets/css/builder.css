@@ -97,6 +97,17 @@
 .auto-preset-card > span { font-size: 17px; }
 .auto-preset-card > b { font-size: 11px; }
 .auto-preset-card > small { color: var(--text-3); font-size: 9px; }
+.auto-quick-start {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 13px 14px; border: 1px solid var(--primary-light);
+  border-radius: 12px; background: var(--primary-bg);
+}
+.auto-quick-start > div,
+.auto-save-confirmation > div { display: flex; flex-direction: column; gap: 4px; }
+.auto-quick-start b,
+.auto-save-confirmation b { color: var(--text); font-size: 11px; }
+.auto-quick-start small,
+.auto-save-confirmation small { color: var(--text-2); font-size: 10px; line-height: 1.5; }
 .auto-package-optional {
   margin-left: auto; padding: 4px 8px; border-radius: 20px;
   background: var(--bg-2); color: var(--text-3); font-size: 9px;
@@ -322,6 +333,17 @@
 .auto-summary-rates ul { margin: 5px 0 0; padding-left: 18px; }
 .auto-summary-rates li + li { margin-top: 2px; }
 .auto-summary-note { margin: 9px 0 0; color: var(--text-3); font-size: 10px; line-height: 1.5; }
+.auto-save-confirmation {
+  display: flex; align-items: center; gap: 11px; padding: 12px 14px;
+  border: 1px solid rgba(16, 185, 129, .28); border-radius: 11px;
+  background: var(--green-bg);
+}
+.auto-save-confirmation[hidden] { display: none; }
+.auto-save-confirmation-icon {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: 0 0 30px;
+  border-radius: 50%; background: rgba(16, 185, 129, .14); color: var(--green);
+  font-size: 15px; font-weight: 900;
+}
 .auto-profit-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, 1fr); gap: 10px; align-items: end; }
 .auto-profit-total { display: flex; flex-direction: column; gap: 4px; min-height: 60px; padding: 10px 12px; border-radius: 10px; background: var(--green-bg); }
 .auto-profit-total span { color: var(--text-2); font-size: 10px; }
@@ -348,6 +370,8 @@
   .auto-package-footnote { width: 100%; }
   .auto-package-modal .right-actions { width: 100%; }
   .auto-package-modal .right-actions .btn { flex: 1; justify-content: center; }
+  .auto-quick-start { align-items: stretch; flex-direction: column; }
+  .auto-quick-start .btn { width: 100%; justify-content: center; }
   .auto-disclosure > summary { align-items: flex-start; }
   .auto-disclosure-meta { max-width: 58%; }
   .auto-service-card { grid-template-columns: 1fr; }
