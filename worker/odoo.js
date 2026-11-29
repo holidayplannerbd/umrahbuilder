@@ -150,7 +150,7 @@ async function ensurePartner(db, client, source, kind, sourceId) {
 
   const partnerId = exactMatches.length
     ? Number(exactMatches[0].id)
-    : Number(await client.call('res.partner', 'create', { vals: values }));
+    : Number(await client.call('res.partner', 'create', { vals_list: [values] }));
   if (!Number.isInteger(partnerId) || partnerId <= 0) throw new Error('Odoo did not return a Contact ID.');
   if (exactMatches.length) {
     await client.call('res.partner', 'write', { ids: [partnerId], vals: values });
@@ -318,7 +318,7 @@ async function syncOdooInvoiceRecord(db, client, settings, invoice) {
     invoiceRecordId = Number(existing[0].id);
     await client.call('account.move', 'write', { ids: [invoiceRecordId], vals: values });
   } else {
-    invoiceRecordId = Number(await client.call('account.move', 'create', { vals: values }));
+    invoiceRecordId = Number(await client.call('account.move', 'create', { vals_list: [values] }));
   }
   if (!Number.isInteger(invoiceRecordId) || invoiceRecordId <= 0) throw new Error('Odoo did not return an invoice ID.');
   const totals = await client.call('account.move', 'read', {
@@ -478,7 +478,7 @@ async function paymentSyncRecord(db, client, settings, customerId, paymentId) {
     }
   } else {
     odooPaymentId = Number(await client.call('account.payment', 'create', {
-      vals: {
+      vals_list: [{
         payment_type: 'inbound',
         partner_type: 'customer',
         partner_id: partnerId,
@@ -487,7 +487,7 @@ async function paymentSyncRecord(db, client, settings, customerId, paymentId) {
         journal_id: journalId,
         payment_method_line_id: methodLineId,
         memo: reference
-      }
+      }]
     }));
     if (!Number.isInteger(odooPaymentId) || odooPaymentId <= 0) throw new Error('Odoo did not return a payment ID.');
     await client.call('account.payment', 'action_post', { ids: [odooPaymentId] });
@@ -707,7 +707,7 @@ exports.syncLead = async (request, context) => {
   if (leadOdooId) {
     await client.call('crm.lead', 'write', { ids: [leadOdooId], vals: values });
   } else {
-    leadOdooId = Number(await client.call('crm.lead', 'create', { vals: values }));
+    leadOdooId = Number(await client.call('crm.lead', 'create', { vals_list: [values] }));
   }
   if (!Number.isInteger(leadOdooId) || leadOdooId <= 0) throw new Error('Odoo did not return a CRM Lead ID.');
   await writeLink(db, 'lead', leadId, { leadId: leadOdooId });
@@ -796,7 +796,7 @@ exports.syncPackage = async (request, context) => {
       await client.call('sale.order', 'write', { ids: [orderId], vals: orderValues });
     } else {
       orderId = Number(await client.call('sale.order', 'create', {
-        vals: { ...orderValues, order_line: [orderLine] }
+        vals_list: [{ ...orderValues, order_line: [orderLine] }]
       }));
     }
   }

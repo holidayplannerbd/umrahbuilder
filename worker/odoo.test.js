@@ -53,6 +53,23 @@ test('Odoo JSON-2 client sends the API key only to the configured HTTPS host', a
   }
 });
 
+test('Odoo create calls use the JSON-2 vals_list argument', async () => {
+  const originalFetch = global.fetch;
+  let capturedBody;
+  global.fetch = async (url, options) => {
+    capturedBody = JSON.parse(options.body);
+    return new Response('77', { status: 200 });
+  };
+
+  try {
+    const client = _private.clientFor({}, 'test-secret');
+    await client.call('res.partner', 'create', { vals_list: [{ name: 'Test Vendor', supplier_rank: 1 }] });
+    assert.deepEqual(capturedBody, { vals_list: [{ name: 'Test Vendor', supplier_rank: 1 }] });
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('Odoo client rejects non-HTTPS and unexpected hosts', () => {
   assert.throws(
     () => _private.clientFor({ baseUrl: 'http://holiday-planner.odoo.com' }, 'key'),
@@ -73,7 +90,7 @@ test('Odoo request errors surface a bounded server message', async () => {
 
   try {
     const client = _private.clientFor({}, 'test-secret');
-    await assert.rejects(client.call('crm.lead', 'create', { vals: {} }), /Access denied/);
+    await assert.rejects(client.call('crm.lead', 'create', { vals_list: [{}] }), /Access denied/);
   } finally {
     global.fetch = originalFetch;
   }
@@ -170,7 +187,7 @@ test('Vendor sync creates an Odoo supplier contact with its contact details', as
       { auth: { uid: 'user-1' }, data: { vendorId: '42' } },
       { db, apiKey: 'test-secret' }
     );
-    const values = requests.find(request => request.method === 'create').body.vals;
+    const values = requests.find(request => request.method === 'create').body.vals_list[0];
 
     assert.deepEqual(result, { partnerId: 77 });
     assert.equal(values.name, 'Makkah Hotel Partner');
@@ -294,7 +311,7 @@ test('Customer sync carries passport, nationality, and national ID into Odoo con
     const method = url.split('/').pop();
     if (method === 'search_read') return new Response('[]', { status: 200 });
     if (method === 'create') {
-      createdValues = JSON.parse(options.body).vals;
+      createdValues = JSON.parse(options.body).vals_list[0];
       return new Response('78', { status: 200 });
     }
     throw new Error(`Unexpected Odoo method: ${method}`);
