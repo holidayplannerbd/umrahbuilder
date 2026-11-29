@@ -114,6 +114,9 @@ test('Odoo link status reports whether an app payment is already synced', async 
               if (name === 'integrationLinks' && id === 'payment_100') {
                 return { exists: true, data: () => ({ paymentId: 55 }) };
               }
+              if (name === 'integrationLinks' && id === 'package_pkg-1') {
+                return { exists: true, data: () => ({ crmLeadId: 85 }) };
+              }
               return { exists: false, data: () => ({}) };
             }
           };
@@ -127,6 +130,13 @@ test('Odoo link status reports whether an app payment is already synced', async 
   );
 
   assert.deepEqual(result, { linked: true });
+  assert.deepEqual(
+    await odoo.getLinkStatus(
+      { auth: { uid: 'user-1' }, data: { kind: 'package', id: 'pkg-1' } },
+      { db }
+    ),
+    { linked: true }
+  );
   await assert.rejects(
     odoo.getLinkStatus(
       { auth: { uid: 'user-1' }, data: { kind: 'unknown', id: '100' } },
@@ -221,6 +231,169 @@ test('Lead sync creates an Odoo CRM lead and records its integration link', asyn
     assert.equal(createRequest.body.vals_list[0].contact_name, 'Test Customer');
     assert.match(createRequest.body.vals_list[0].description, /UmrahBuilder follow-up lead-1/);
     assert.equal(db.records.integrationLinks['lead_lead-1'].leadId, 85);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Draft package sync creates a detailed CRM lead without requiring Sales Orders', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    packages: {
+      'pkg-1': {
+        name: 'Umrah 14 Days',
+        refNo: 'UB-1001',
+        status: 'Draft',
+        customerName: 'Test Customer',
+        customerPhone: '+8801700000000',
+        customerEmail: 'customer@example.com',
+        grandTotal: 125000,
+        paxAdult: 2,
+        makkahHotels: [{
+          name: 'Makkah Hotel',
+          rooms: [{ type: 'double', adults: 2, nights: 5 }]
+        }],
+        transports: [{ vehicle: 'Hiace', from: 'Jeddah', to: 'Makkah' }]
+      }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const parts = new URL(url).pathname.split('/');
+    const model = parts[parts.length - 2];
+    const method = parts[parts.length - 1];
+    const body = JSON.parse(options.body);
+    requests.push({ model, method, body });
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') {
+      return new Response(model === 'res.partner' ? '100' : '101', { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo call: ${model}.${method}`);
+  };
+
+  try {
+    const result = await odoo.syncPackage(
+      { auth: { uid: 'user-1' }, data: { packageId: 'pkg-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const lead = requests.find(request => request.model === 'crm.lead' && request.method === 'create')
+      .body.vals_list[0];
+    assert.deepEqual(result, { crmLeadId: 101 });
+    assert.equal(lead.name, 'Umrah Package Request - Test Customer');
+    assert.equal(lead.expected_revenue, 125000);
+    assert.match(lead.description, /Makkah Hotel/);
+    assert.match(lead.description, /Jeddah/);
+    assert.equal(requests.some(request => request.model === 'sale.order'), false);
+    assert.equal(requests.some(request => request.model === 'account.move'), false);
+    assert.equal(db.records.integrationLinks['package_pkg-1'].crmLeadId, 101);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Confirmed package sync posts one customer invoice and is idempotent', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    integrationSettings: {
+      odoo: { productId: 10, salesJournalId: 20 }
+    },
+    customers: {
+      'customer-1': {
+        customerName: 'Test Customer',
+        phone: '+8801700000000',
+        email: 'customer@example.com'
+      }
+    },
+    packages: {
+      'pkg-1': {
+        name: 'Umrah 14 Days',
+        refNo: 'UB-1001',
+        status: 'Confirmed',
+        customerId: 'customer-1',
+        customerName: 'Test Customer',
+        grandTotal: 50000,
+        paxAdult: 2,
+        checkIn: '2027-01-10',
+        checkOut: '2027-01-24'
+      }
+    }
+  });
+  const originalFetch = global.fetch;
+  const requests = [];
+  global.fetch = async (url, options) => {
+    const parts = new URL(url).pathname.split('/');
+    const model = parts[parts.length - 2];
+    const method = parts[parts.length - 1];
+    const body = JSON.parse(options.body);
+    requests.push({ model, method, body });
+    if (method === 'search_read') return new Response('[]', { status: 200 });
+    if (method === 'create') {
+      const ids = { 'res.partner': 100, 'crm.lead': 101, 'account.move': 102 };
+      return new Response(String(ids[model]), { status: 200 });
+    }
+    if (method === 'write' || method === 'action_post') return new Response('true', { status: 200 });
+    if (method === 'read') {
+      const values = {
+        'account.journal': [{ id: 20, name: 'Sales', type: 'sale', currency_id: [30, 'BDT'], company_id: [1, 'Company'] }],
+        'res.currency': [{ id: 30, name: 'BDT' }],
+        'product.product': [{ id: 10, name: 'Umrah Package', type: 'service', sale_ok: true, active: true }],
+        'account.move': [{ id: 102, amount_total: 50000, state: 'draft' }]
+      };
+      return new Response(JSON.stringify(values[model] || []), { status: 200 });
+    }
+    throw new Error(`Unexpected Odoo call: ${model}.${method}`);
+  };
+
+  try {
+    const result = await odoo.syncPackage(
+      { auth: { uid: 'user-1' }, data: { packageId: 'pkg-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    const invoice = requests.find(request => request.model === 'account.move' && request.method === 'create')
+      .body.vals_list[0];
+    assert.deepEqual(result, { crmLeadId: 101, invoiceId: 102, invoiceAlreadySynced: false });
+    assert.equal(invoice.move_type, 'out_invoice');
+    assert.equal(invoice.partner_id, 100);
+    assert.equal(invoice.journal_id, 20);
+    assert.equal(invoice.invoice_line_ids[0][2].price_unit, 50000);
+    assert.equal(requests.filter(request => request.model === 'account.move' && request.method === 'action_post').length, 1);
+    assert.equal(requests.some(request => request.model === 'sale.order'), false);
+    assert.equal(db.records.integrationLinks['package_pkg-1'].packageInvoiceId, 102);
+
+    const repeatedResult = await odoo.syncPackage(
+      { auth: { uid: 'user-1' }, data: { packageId: 'pkg-1' } },
+      { db, apiKey: 'test-secret' }
+    );
+    assert.deepEqual(repeatedResult, { crmLeadId: 101, invoiceId: 102, invoiceAlreadySynced: true });
+    assert.equal(requests.filter(request => request.model === 'account.move' && request.method === 'create').length, 1);
+    assert.equal(requests.filter(request => request.model === 'account.move' && request.method === 'action_post').length, 1);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('Package with a legacy Odoo Sales Order is blocked from creating a duplicate invoice', async () => {
+  const db = memoryDb({
+    userProfiles: { 'user-1': { role: 'admin' } },
+    packages: { 'pkg-1': { status: 'Confirmed', grandTotal: 50000 } },
+    integrationLinks: {
+      'package_pkg-1': { saleOrderId: 55 }
+    }
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => {
+    throw new Error('Odoo should not be called for a legacy linked order');
+  };
+
+  try {
+    await assert.rejects(
+      odoo.syncPackage(
+        { auth: { uid: 'user-1' }, data: { packageId: 'pkg-1' } },
+        { db, apiKey: 'test-secret' }
+      ),
+      /linked legacy Odoo Sales Order/
+    );
   } finally {
     global.fetch = originalFetch;
   }

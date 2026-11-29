@@ -1,10 +1,10 @@
 # Odoo integration with Cloudflare Workers
 
-The Worker calls Odoo's JSON-2 API and keeps the Odoo API key in Cloudflare Worker secrets. It verifies Firebase ID tokens, checks app roles in Firestore, reads source records using the user's Firebase token, and stores Odoo link/settings data in Cloudflare KV. The browser never receives the Odoo API key.
+The Worker calls Odoo's JSON-2 API using the Odoo API key as a Bearer token and keeps that key in Cloudflare Worker secrets. It does not use `/jsonrpc` `common.authenticate`. It verifies Firebase ID tokens, checks app roles in Firestore, reads source records using the user's Firebase token, and stores Odoo link/settings data in Cloudflare KV. The browser never receives the Odoo API key.
 
 ## Requirements
 
-- Odoo external API access and an integration user with CRM, Contacts, Sales, and Accounting permissions.
+- Odoo external API access and an integration user with CRM, Contacts, and Accounting permissions.
 - A Cloudflare account with Workers and Workers KV enabled. The free plan has usage limits; exceeding them may require a paid plan.
 - Node.js 22.12 or newer.
 
@@ -41,6 +41,6 @@ Sign in as the app Admin, open **Settings → Odoo Integration**, and:
 
 To sync the vendors already stored in Umrah Builder, open Settings → Odoo Integration and select **Sync existing vendors to Odoo**. The operation creates or updates Odoo supplier contacts and safely reports duplicates or individual errors.
 
-Only records saved or updated after deployment are synced; historical data is not bulk-imported. Customers sync as Odoo customer contacts, vendors as supplier contacts, and follow-ups sync to Odoo CRM when saved. Packages sync as quotations (confirmed package statuses confirm the Odoo sales order), and app invoices are posted in Odoo. Customer and vendor payment records remain in Umrah Builder; no payment or bank journals are configured or synced.
+New follow-up and package inquiries sync to Odoo CRM. When a package status becomes Confirmed, Paid, Visa Processing, Ticketed, or Completed, the Worker creates and posts one customer invoice using the configured service product and Sales journal. Saved app invoices are also posted in Odoo. The Odoo Sales Order model is not required. Historical data can be imported using the corresponding Settings actions; confirmed bookings imported this way will create invoices. Vendor bills are postponed until a purchase journal and expense setup are configured. Customer and vendor payment records remain in Umrah Builder; no payment or bank journals are configured or synced.
 
 The app prevents deleting linked packages, invoices, or customer payments; cancel or reverse linked accounting records in Odoo first.

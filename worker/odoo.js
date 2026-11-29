@@ -254,6 +254,10 @@ async function syncOdooInvoiceRecord(db, client, settings, invoice) {
       partnerId = await ensurePartner(db, client, customerSnapshot.data(), 'customer', data.customerId);
     }
   }
+  if (!partnerId && data.packageId) {
+    const packageLink = await readLink(db, 'package', data.packageId);
+    partnerId = Number(packageLink.partnerId) || null;
+  }
   if (!partnerId) {
     partnerId = await ensurePartner(db, client, {
       name: data.customerName,
@@ -358,15 +362,15 @@ exports.getLinkStatus = async (request, { db }) => {
   const kind = String(request.data?.kind || '');
   const id = String(request.data?.id || '');
   const linkFields = {
-    package: 'saleOrderId',
-    invoice: 'invoiceId',
-    payment: 'paymentId'
+    package: ['saleOrderId', 'crmLeadId', 'packageInvoiceId'],
+    invoice: ['invoiceId'],
+    payment: ['paymentId']
   };
   if (!id || !Object.prototype.hasOwnProperty.call(linkFields, kind)) {
     throw new Error('A valid Odoo record type and ID are required.');
   }
   const link = await readLink(db, kind, id);
-  return { linked: Boolean(link[linkFields[kind]]) };
+  return { linked: linkFields[kind].some(field => Boolean(link[field])) };
 };
 
 exports.saveSettings = async (request, { db }) => {
@@ -586,6 +590,56 @@ exports.syncLead = async (request, context) => {
   return { leadId: leadOdooId };
 };
 
+function packageBreakdown(pkg) {
+  const lines = [
+    `Package: ${pkg.name || 'Umrah package'}`,
+    `Reference: ${pkg.refNo || 'Not set'}`,
+    `Travel dates: ${pkg.checkIn || pkg.start || 'Not set'} to ${pkg.checkOut || pkg.end || 'Not set'}`,
+    `Passengers: ${Number(pkg.paxAdult || 0)} adults, ${Number(pkg.paxChild || 0)} children, ${Number(pkg.paxInfant || 0)} infants`
+  ];
+  const addItems = (label, items, describe) => {
+    const descriptions = (Array.isArray(items) ? items : []).map(describe).filter(Boolean);
+    if (descriptions.length) lines.push(`${label}: ${descriptions.join('; ')}`);
+  };
+  const describeHotel = item => {
+    const rooms = (Array.isArray(item.rooms) ? item.rooms : []).map(room =>
+      `${room.type || 'room'} ${Number(room.adults || 0) + Number(room.children || 0)} pax × ${Number(room.nights || 0)} nights`
+    );
+    return `${item.name || item.hotelName || 'Hotel'}${rooms.length ? ` (${rooms.join(', ')})` : ''}`;
+  };
+  addItems('Makkah hotels', pkg.makkahHotels, describeHotel);
+  addItems('Madinah hotels', pkg.madinahHotels, describeHotel);
+  addItems('Flights', pkg.flights, item =>
+    [item.airline, item.flightNo, item.sector || item.route || [item.from, item.to].filter(Boolean).join(' → '), item.departureDate || item.date]
+      .filter(Boolean).join(' · ')
+  );
+  addItems('Transport', pkg.transports, item =>
+    [item.vehicle, item.from, item.to, item.vehicleCount ? `${item.vehicleCount} vehicle(s)` : '']
+      .filter(Boolean).join(' · ')
+  );
+  addItems('Visa', pkg.visas, item => item.name || item.type || item.visaType || 'Visa');
+  addItems('Services', pkg.services, item => item.name || item.serviceName || item.title || 'Service');
+  addItems('Ziyarah', pkg.ziyarahTransport, item =>
+    [item.name || item.route || 'Ziyarah', item.vehicle, item.cars ? `${item.cars} car(s)` : '']
+      .filter(Boolean).join(' · ')
+  );
+  addItems('Itinerary', pkg.itinerary, item =>
+    [item.day ? `Day ${item.day}` : '', item.title, item.description].filter(Boolean).join(': ')
+  );
+  return lines.join('\n').slice(0, 3500);
+}
+
+function dhakaDate() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Dhaka',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).formatToParts(new Date());
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
 exports.syncPackage = async (request, context) => {
   const { db } = context;
   await requireRole(db, request, ['admin', 'accountant']);
@@ -595,15 +649,19 @@ exports.syncPackage = async (request, context) => {
   if (!snapshot.exists) throw new Error('Package record was not found.');
   const pkg = snapshot.data();
   const settings = await readSettings(db);
-  if (!settings.productId || !settings.salesJournalId) {
-    throw new Error('Configure the Odoo service product and sales journal in Settings first.');
-  }
   const client = clientFor({ ...settings, baseUrl: ODOO_URL }, context.apiKey);
-  const journal = await assertSalesJournal(client, Number(settings.salesJournalId));
+  const packageLink = await readLink(db, 'package', packageId);
+  if (packageLink.saleOrderId && !packageLink.packageInvoiceId) {
+    throw new Error('This package has a linked legacy Odoo Sales Order. Review it in Odoo before creating a separate customer invoice.');
+  }
+  if (pkg.status === 'Cancelled' && packageLink.packageInvoiceId) {
+    throw new Error('This booking already has a posted Odoo invoice. Cancel it or issue a credit note in Odoo first.');
+  }
+
   const customerSnapshot = pkg.customerId
     ? await db.collection('customers').doc(String(pkg.customerId)).get()
     : null;
-  const partner = customerSnapshot?.exists ? customerSnapshot.data() : {
+  const customer = customerSnapshot?.exists ? customerSnapshot.data() : {
     customerName: pkg.customerName,
     name: pkg.customerName,
     phone: pkg.customerPhone,
@@ -612,99 +670,91 @@ exports.syncPackage = async (request, context) => {
   const partnerId = await ensurePartner(
     db,
     client,
-    partner,
+    customer,
     customerSnapshot?.exists ? 'customer' : 'package',
     customerSnapshot?.exists ? pkg.customerId : packageId
   );
-  const product = await assertServiceProduct(client, Number(settings.productId));
-  const amount = safeNumber(pkg.grandTotal, 'Package total');
-  if (amount <= 0) throw new Error('Package total must be greater than zero.');
-  const orderHash = hash({
-    name: pkg.name,
-    refNo: pkg.refNo,
-    partnerId,
-    productId: product.id,
-    journalId: Number(settings.salesJournalId),
-    amount
-  });
-  const link = await readLink(db, 'package', packageId);
-  let orderId = Number(link.saleOrderId) || null;
-  const orderLine = [0, 0, {
-    product_id: product.id,
-    name: `${pkg.refNo || packageId} · ${pkg.name || 'Umrah package'}`.slice(0, 500),
-    product_uom_qty: 1,
-    price_unit: amount
-  }];
-  const orderValues = {
-    partner_id: partnerId,
-    journal_id: Number(settings.salesJournalId),
-    client_order_ref: `UmrahBuilder package ${packageId}`,
-    origin: String(pkg.refNo || packageId).slice(0, 200),
-    order_line: [[5, 0, 0], orderLine]
+  const marker = `UmrahBuilder package ${packageId}`;
+  const breakdown = packageBreakdown(pkg);
+  const contactName = String(pkg.customerName || customer.customerName || customer.name || '');
+  const leadValues = {
+    name: `Umrah Package Request - ${contactName || pkg.name || packageId}`.slice(0, 200),
+    type: 'lead',
+    contact_name: contactName.slice(0, 200),
+    phone: String(pkg.customerPhone || customer.phone || '').slice(0, 64),
+    email_from: String(pkg.customerEmail || customer.email || '').slice(0, 200),
+    expected_revenue: safeNumber(pkg.grandTotal || 0, 'Package total'),
+    description: [
+      marker,
+      `Status: ${pkg.status || 'Draft'}`,
+      breakdown,
+      pkg.specialRequest ? `Special request: ${pkg.specialRequest}` : '',
+      pkg.notes ? `Notes: ${pkg.notes}` : ''
+    ].filter(Boolean).join('\n').slice(0, 4000)
   };
-  if (orderId) {
-    const existing = await client.call('sale.order', 'read', {
-      ids: [orderId],
-      fields: ['id', 'state']
-    });
-    const order = existing?.[0];
-    if (!order) throw new Error('The linked Odoo quotation no longer exists.');
-    if (order.state === 'draft' || order.state === 'sent') {
-      await client.call('sale.order', 'write', { ids: [orderId], vals: orderValues });
-    } else if (link.hash !== orderHash) {
-      throw new Error('This Odoo sales order is already confirmed. Update it in Odoo to avoid changing a confirmed order automatically.');
-    }
-  } else {
-    const matching = await client.call('sale.order', 'search_read', {
-      domain: [['client_order_ref', '=', `UmrahBuilder package ${packageId}`]],
-      fields: ['id', 'state'],
+  let crmLeadId = Number(packageLink.crmLeadId) || null;
+  if (!crmLeadId) {
+    const matching = await client.call('crm.lead', 'search_read', {
+      domain: [['description', 'ilike', marker]],
+      fields: ['id'],
       limit: 1
     });
-    if (matching.length) {
-      orderId = Number(matching[0].id);
-      if (matching[0].state !== 'draft' && matching[0].state !== 'sent') {
-        throw new Error('A matching confirmed Odoo sales order exists but is not linked. Please review it in Odoo before retrying.');
-      }
-      await client.call('sale.order', 'write', { ids: [orderId], vals: orderValues });
-    } else {
-      orderId = Number(await client.call('sale.order', 'create', {
-        vals_list: [{ ...orderValues, order_line: [orderLine] }]
-      }));
-    }
+    crmLeadId = matching.length ? Number(matching[0].id) : null;
   }
-  if (!Number.isInteger(orderId) || orderId <= 0) throw new Error('Odoo did not return a Sales Order ID.');
-
-  const orderTotals = await client.call('sale.order', 'read', {
-    ids: [orderId],
-    fields: ['amount_total', 'state', 'order_line']
-  });
-  if (!orderTotals?.[0] || Math.abs(Number(orderTotals[0].amount_total) - amount) > 0.02) {
-    throw new Error(`Odoo quotation total differs from the app amount for "${product.name}". Check its tax settings before confirming.`);
-  }
-
-  const orderState = orderTotals[0].state;
-  if (pkg.status === 'Cancelled') {
-    if (orderState === 'draft' || orderState === 'sent') {
-      await client.call('sale.order', 'action_cancel', { ids: [orderId] });
-    } else if (orderState !== 'cancel') {
-      throw new Error('The Odoo sales order is already confirmed; cancel it and issue any required credit note in Odoo.');
-    }
-  } else if (orderState === 'cancel') {
-    throw new Error('The linked Odoo sales order is cancelled. Review it in Odoo before changing the app booking.');
+  if (crmLeadId) {
+    await client.call('crm.lead', 'write', { ids: [crmLeadId], vals: leadValues });
   } else {
-    const confirmedStatuses = ['Confirmed', 'Paid', 'Visa Processing', 'Ticketed', 'Completed'];
-    if (confirmedStatuses.includes(pkg.status) && (orderState === 'draft' || orderState === 'sent')) {
-      await client.call('sale.order', 'action_confirm', { ids: [orderId] });
-    }
+    crmLeadId = Number(await client.call('crm.lead', 'create', { vals_list: [leadValues] }));
   }
+  if (!Number.isInteger(crmLeadId) || crmLeadId <= 0) throw new Error('Odoo did not return a CRM Lead ID.');
+  await writeLink(db, 'package', packageId, { crmLeadId, partnerId });
+
+  const confirmedStatuses = ['Confirmed', 'Paid', 'Visa Processing', 'Ticketed', 'Completed'];
+  if (!confirmedStatuses.includes(pkg.status)) return { crmLeadId };
+  if (!settings.productId || !settings.salesJournalId) {
+    return {
+      crmLeadId,
+      warning: 'The CRM lead synced, but no customer invoice was created. Configure the Odoo service product and Sales journal.'
+    };
+  }
+
+  const amount = safeNumber(pkg.grandTotal, 'Package total');
+  if (amount <= 0) throw new Error('Confirmed package total must be greater than zero before invoicing.');
+  const invoiceDate = packageLink.invoiceDate || dhakaDate();
+  if (!packageLink.invoiceDate) {
+    await writeLink(db, 'package', packageId, { invoiceDate });
+  }
+  const invoiceSourceId = `booking-${packageId}`;
+  const invoice = {
+    id: invoiceSourceId,
+    invoiceData: {
+      invoiceNo: pkg.refNo || packageId,
+      date: invoiceDate,
+      customerId: pkg.customerId || '',
+      customerName: pkg.customerName || '',
+      packageId,
+      serviceType: pkg.name || 'Umrah package',
+      rows: [{
+        name: pkg.name || 'Umrah package',
+        ref: pkg.refNo || packageId,
+        detail: breakdown,
+        amount
+      }],
+      total: amount,
+      packageIds: []
+    }
+  };
+  const invoiceResult = await syncOdooInvoiceRecord(db, client, settings, invoice);
   await writeLink(db, 'package', packageId, {
-    saleOrderId: orderId,
-    saleOrderLineId: idValue(orderTotals[0].order_line?.[0]),
+    crmLeadId,
     partnerId,
-    salesJournalId: journal.id,
-    hash: orderHash
+    packageInvoiceId: invoiceResult.invoiceId
   });
-  return { saleOrderId: orderId };
+  return {
+    crmLeadId,
+    invoiceId: invoiceResult.invoiceId,
+    invoiceAlreadySynced: invoiceResult.alreadySynced
+  };
 };
 
 exports.syncInvoice = async (request, context) => {

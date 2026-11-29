@@ -34,6 +34,10 @@ async function syncOdooAfterSave(functionName, data, recordLabel) {
       toast(`${recordLabel} saved in Umrah Builder, but not synced to Odoo: ${result.reason}`, 'warning');
       return null;
     }
+    if (result?.warning) {
+      toast(`✅ ${recordLabel} synced to Odoo. ${result.warning}`, 'warning');
+      return result;
+    }
     toast(`✅ ${recordLabel} synced to Odoo`, 'success');
     return result;
   } catch (error) {
