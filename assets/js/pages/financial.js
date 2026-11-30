@@ -100,6 +100,7 @@ function openFinancialDetail(pkgId) {
       <div style="height:1px;background:var(--border);margin:12px 0"></div>
       <div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0"><span>VAT (${p.vatPercent || 0}%)</span><b style="color:var(--amber)">${fmt(p.vatAmount || 0)}</b></div>
       <div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0"><span>Service Fee</span><b>${fmt(p.serviceFeeAmount || 0)}</b></div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;padding:4px 0"><span>Discount</span><b style="color:var(--red)">-${fmt(p.discountAmount || 0)}</b></div>
       <div style="display:flex;justify-content:space-between;font-size:15px;padding:8px 0;border-top:2px solid var(--border-2);margin-top:6px"><span style="font-weight:800">GRAND TOTAL</span><b style="color:var(--primary);font-size:18px">${fmt(customerSell)}</b></div>
     </div>
 

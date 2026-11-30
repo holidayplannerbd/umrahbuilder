@@ -407,6 +407,10 @@ function getReadableItemName(item, category) {
   if (cat === 'flight') {
     return `${item.from || '—'} → ${item.to || '—'} ${item.airline ? '· ' + item.airline : ''}`;
   }
+  if (cat === 'service' && item.kind && item.kind !== 'service') {
+    const kind = item.kind.charAt(0).toUpperCase() + item.kind.slice(1);
+    return `${kind}: ${item.name || item.title || '—'}`;
+  }
   return item.name || item.title || '—';
 }
 
@@ -450,7 +454,8 @@ function getPackageVendorItemCost(pkg, item, category, vendorId = item?.vendorId
   }
   if (category === 'service') {
     const multiplier = item.priceType === 'per_group' ? 1 : paxChargeable;
-    return Math.max(0, Number(item.price || 0) * multiplier);
+    const vendorRate = item.vendorCost !== undefined ? item.vendorCost : item.price;
+    return Math.max(0, Number(vendorRate || 0) * multiplier);
   }
   if (category === 'ziyarah') {
     return Math.max(0, Number(item.price || 0) * Number(item.cars || 1));

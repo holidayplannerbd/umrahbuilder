@@ -197,6 +197,11 @@ async function viewPackage(id) {
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
   currentViewPackageId = id;
+  const paymentCustomer = STORE.customers.find(customer =>
+    String(customer.id) === String(p.customerId)
+  ) || STORE.customers.find(customer =>
+    p.customerPhone && String(customer.phone || '') === String(p.customerPhone)
+  );
 
   const paxTotal = (p.paxAdult || 0) + (p.paxChild || 0);
   const visaPaxTotal = Number(p.paxAdult || 0) + Number(p.paxChild || 0) + Number(p.paxInfant || 0);
@@ -638,7 +643,7 @@ async function viewPackage(id) {
         ${sec('Flights', p.flights || [], flightRow)}
         ${sec('▣ Transports', p.transports || [], transportRow)}
         ${sec('Visa', p.visas || [], v => simpleRow('▤', v.name, '', Number(v.priceAdult || v.price || 0) * visaPaxTotal))}
-        ${sec('Services', p.services || [], s => simpleRow('▦', s.name, '', (s.price || 0) * (s.priceType === 'per_group' ? 1 : paxTotal)))}
+        ${sec('Services', p.services || [], s => simpleRow('▦', s.name, [s.kind, s.priceType === 'per_person' ? 'Per person' : 'Per group'].filter(Boolean).join(' · '), (s.price || 0) * (s.priceType === 'per_group' ? 1 : paxTotal)))}
         ${sec('📅 Itinerary', itineraryHtml ? [1] : [], () => itineraryHtml)}
         ${sec('✅ Inclusions', inclusionsHtml ? [1] : [], () => inclusionsHtml)}
         ${sec('✕ Exclusions', exclusionsHtml ? [1] : [], () => exclusionsHtml)}
@@ -649,6 +654,8 @@ async function viewPackage(id) {
           <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>Customer Sell (Sub Total)</span><span style="font-weight:700;color:var(--text)">${fmt(p.subTotal)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>Vendor Cost</span><span style="font-weight:700;color:var(--blue)">${fmt(p.totalVendorCost || 0)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>VAT (${p.vatPercent || 0}%)</span><span style="font-weight:700;color:var(--amber)">${fmt(p.vatAmount || 0)}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>Service Fee</span><span style="font-weight:700">${fmt(p.serviceFeeAmount || 0)}</span></div>
+          <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>Discount</span><span style="font-weight:700;color:var(--red)">-${fmt(p.discountAmount || 0)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:12px 0;font-size:16px;border-top:2px solid var(--border-2);margin-top:6px"><span style="font-weight:800">GRAND TOTAL</span><span style="font-weight:900;color:var(--primary);font-size:20px">${fmt(p.grandTotal)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--red)"><span>Customer Due</span><span style="font-weight:800">${fmt(customerDue)}</span></div>
           <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>Profit</span><span style="font-weight:700;color:var(--green)">${fmt(p.actualProfit)}</span></div>
@@ -660,6 +667,7 @@ async function viewPackage(id) {
           <button class="btn btn-danger" onclick="deletePackageFromView()">🗑️ Delete</button>
         </div>
         <div class="right-actions">
+          ${paymentCustomer ? `<button class="btn btn-secondary" onclick="openPaymentModal('customer', ${Number(paymentCustomer.id)}, ${Number(p.id)})">💰 Record Collection</button>` : ''}
           <button class="btn btn-secondary" onclick="sharePackageWhatsApp(${p.id})">📱 WhatsApp</button>
           <button class="btn btn-green" onclick="printQuotation(${p.id})">🖨️ Quotation</button>
           <button class="btn btn-primary" onclick="this.closest('.modal-bg').remove(); editPackage(${p.id})">✏️ Edit</button>
