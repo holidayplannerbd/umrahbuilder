@@ -1,9 +1,17 @@
 /* ============================================================
-   SINGLE-CITY VACATION PACKAGES
+   VACATION PACKAGES
    ============================================================ */
 
 let vacationAddonItems = [];
 let vacationAddonCounter = 0;
+let vacationCityStops = [];
+let vacationStopCounter = 0;
+let vacationFlightItems = [];
+let vacationFlightCounter = 0;
+let vacationInstallments = [];
+let vacationInstallmentCounter = 0;
+let vacationHotelSeasonsDraft = [];
+let vacationHotelSeasonCounter = 0;
 
 function getVacationHotel(id) {
   return (STORE.vacationHotels || []).find(hotel => String(hotel.id) === String(id));
@@ -26,6 +34,8 @@ function openVacationHotelForm(id = null) {
   $('vhTriple').value = hotel?.triple || '';
   $('vhDouble').value = hotel?.double || '';
   $('vhSingle').value = hotel?.single || '';
+  vacationHotelSeasonsDraft = (hotel?.seasons || []).map(season => ({ ...season, id: ++vacationHotelSeasonCounter }));
+  renderVacationHotelSeasons();
 
   const vendorSelect = $('vhVendorId');
   vendorSelect.innerHTML = '<option value="">-- No Vendor --</option>' +
@@ -58,6 +68,27 @@ async function saveVacationHotel() {
     toast('Enter at least one room cost rate.', 'error');
     return;
   }
+  const seasons = vacationHotelSeasonsDraft.map(season => ({
+    startDate: season.startDate || '',
+    endDate: season.endDate || '',
+    quad: Math.max(0, Number(season.quad) || 0),
+    triple: Math.max(0, Number(season.triple) || 0),
+    double: Math.max(0, Number(season.double) || 0),
+    single: Math.max(0, Number(season.single) || 0)
+  }));
+  if (seasons.some(season => !season.startDate || !season.endDate || season.startDate > season.endDate)) {
+    toast('Each seasonal rate needs a valid start and end date.', 'error');
+    return;
+  }
+  const sortedSeasons = seasons.slice().sort((a, b) => a.startDate.localeCompare(b.startDate));
+  if (sortedSeasons.some((season, index) => index > 0 && season.startDate <= sortedSeasons[index - 1].endDate)) {
+    toast('Seasonal date ranges cannot overlap.', 'error');
+    return;
+  }
+  if (seasons.some(season => !['quad', 'triple', 'double', 'single'].some(room => season[room] > 0))) {
+    toast('Enter at least one room rate for each season.', 'error');
+    return;
+  }
 
   const editId = $('vhEditId').value;
   const previous = editId ? getVacationHotel(editId) : null;
@@ -70,6 +101,7 @@ async function saveVacationHotel() {
     name,
     star: $('vhStar').value,
     ...rates,
+    seasons,
     vendorId,
     createdAt: previous?.createdAt || Date.now(),
     updatedAt: Date.now()
@@ -91,6 +123,36 @@ async function saveVacationHotel() {
   }
 }
 
+function addVacationHotelSeason(season = {}) {
+  vacationHotelSeasonCounter += 1;
+  vacationHotelSeasonsDraft.push({ id: vacationHotelSeasonCounter, ...season });
+  renderVacationHotelSeasons();
+}
+
+function updateVacationHotelSeason(id, field, value) {
+  const season = vacationHotelSeasonsDraft.find(item => item.id === id);
+  if (!season) return;
+  season[field] = ['quad', 'triple', 'double', 'single'].includes(field) ? Math.max(0, Number(value) || 0) : value;
+}
+
+function removeVacationHotelSeason(id) {
+  vacationHotelSeasonsDraft = vacationHotelSeasonsDraft.filter(item => item.id !== id);
+  renderVacationHotelSeasons();
+}
+
+function renderVacationHotelSeasons() {
+  const el = $('vacationHotelSeasons');
+  if (!el) return;
+  el.innerHTML = vacationHotelSeasonsDraft.map(season => `<div class="vendor-item" style="margin-top:10px">
+    <div class="vendor-item-head"><div class="title">📅 Seasonal rate</div><button type="button" class="remove-btn" onclick="removeVacationHotelSeason(${season.id})">✕</button></div>
+    <div class="grid-3">
+      <div class="field"><label>From</label><input type="date" value="${escapeAttr(season.startDate || '')}" onchange="updateVacationHotelSeason(${season.id},'startDate',this.value)"></div>
+      <div class="field"><label>Through</label><input type="date" value="${escapeAttr(season.endDate || '')}" onchange="updateVacationHotelSeason(${season.id},'endDate',this.value)"></div>
+      ${['quad', 'triple', 'double', 'single'].map(room => `<div class="field"><label>${room[0].toUpperCase() + room.slice(1)} / night (৳)</label><input type="number" min="0" value="${season[room] || ''}" oninput="updateVacationHotelSeason(${season.id},'${room}',this.value)"></div>`).join('')}
+    </div>
+  </div>`).join('') || '<div class="cell-sub" style="padding:10px 0">No seasonal rates. Base room rates will apply.</div>';
+}
+
 function deleteVacationHotel(id) {
   if (!isAdmin()) {
     toast('Only an admin can manage Vacation Hotels.', 'error');
@@ -100,7 +162,7 @@ function deleteVacationHotel(id) {
   if (!hotel) return;
   const usedByPackage = (STORE.packages || []).some(pkg =>
     pkg.packageKind === 'vacation' &&
-    (pkg.makkahHotels || []).some(stay => String(stay.hotelId) === String(id))
+    [...(pkg.makkahHotels || []), ...(pkg.madinahHotels || [])].some(stay => String(stay.hotelId) === String(id))
   );
   if (usedByPackage) {
     toast('This hotel is used by a saved package; edit the package before deleting it.', 'warning');
@@ -145,7 +207,7 @@ function renderVacationHotelsTable() {
       return `<tr>
         <td><div class="cell-main">${esc(hotel.name)}</div><div class="cell-sub">📍 ${esc(hotel.city)}, ${esc(hotel.country)}${vendor ? ` · ${esc(vendor.name)}` : ''}</div></td>
         <td>${'⭐'.repeat(Number(hotel.star) || 0)}</td>
-        <td><b>Q:</b> ${fmt(hotel.quad)} · <b>T:</b> ${fmt(hotel.triple)}<br><b>D:</b> ${fmt(hotel.double)} · <b>S:</b> ${fmt(hotel.single)}</td>
+        <td><b>Q:</b> ${fmt(hotel.quad)} · <b>T:</b> ${fmt(hotel.triple)}<br><b>D:</b> ${fmt(hotel.double)} · <b>S:</b> ${fmt(hotel.single)}${hotel.seasons?.length ? `<div class="cell-sub">${hotel.seasons.length} seasonal rate range(s)</div>` : ''}</td>
         <td style="white-space:nowrap"><button class="btn btn-sm btn-ghost btn-icon" onclick="openVacationHotelForm('${escapeAttr(hotel.id)}')">✏️</button><button class="btn btn-sm btn-ghost btn-icon" onclick="deleteVacationHotel('${escapeAttr(hotel.id)}')">🗑️</button></td>
       </tr>`;
     }).join('')}</tbody>
@@ -161,46 +223,139 @@ function fillVacationDatalist(id, values) {
 }
 
 function refreshVacationPackageOptions() {
-  const hotels = STORE.vacationHotels || [];
-  const country = strVal('vacationCountry').trim().toLocaleLowerCase();
-  const city = strVal('vacationCity').trim().toLocaleLowerCase();
-  fillVacationDatalist('vacationCountryOptions', hotels.map(hotel => hotel.country));
-  fillVacationDatalist('vacationCityOptions', hotels
-    .filter(hotel => !country || String(hotel.country).toLocaleLowerCase() === country)
-    .map(hotel => hotel.city));
   fillVacationDatalist('vacationCustomerOptions', (STORE.customers || []).map(customer => customer.customerName));
+  renderVacationStops();
+}
 
-  const matching = hotels.filter(hotel =>
-    (!country || String(hotel.country).toLocaleLowerCase() === country) &&
-    (!city || String(hotel.city).toLocaleLowerCase() === city)
-  );
-  const select = $('vacationHotelId');
-  const previousId = select.value;
-  select.innerHTML = '<option value="">-- Choose hotel --</option>' + matching.map(hotel =>
-    `<option value="${escapeAttr(hotel.id)}">${esc(hotel.name)} · ${Number(hotel.star) || 0}★ · ${esc(hotel.city)}</option>`
-  ).join('');
-  if (matching.some(hotel => String(hotel.id) === String(previousId))) {
-    select.value = previousId;
-  } else {
-    select.value = '';
-  }
-  const hotelVendor = $('vacationHotelVendorId');
-  if (hotelVendor) {
-    const selectedVendor = hotelVendor.value;
-    hotelVendor.innerHTML = '<option value="">-- Choose hotel vendor --</option>' +
-      (STORE.vendors || []).filter(vendor => vendor.type === 'hotel' || vendor.type === 'other')
-        .map(vendor => `<option value="${escapeAttr(vendor.id)}">${esc(vendor.name)}</option>`).join('');
-    if ([...hotelVendor.options].some(option => String(option.value) === String(selectedVendor))) {
-      hotelVendor.value = selectedVendor;
+function newVacationStop(data = {}) {
+  vacationStopCounter += 1;
+  return {
+    id: vacationStopCounter,
+    country: data.country || '',
+    city: data.city || '',
+    checkIn: data.checkIn || '',
+    checkOut: data.checkOut || '',
+    hotelId: data.hotelId || '',
+    hotelName: data.name || '',
+    vendorId: data.vendorId || '',
+    roomType: data.roomType || data.rooms?.[0]?.type || 'double',
+    roomCount: Math.max(1, Number(data.roomCount || data.rooms?.length) || 1),
+    vendorRate: Math.max(0, Number(data.vendorRate ?? data.rooms?.[0]?.vendorRate ?? data.rooms?.[0]?.manualVendorRate) || 0),
+    sellRate: Math.max(0, Number(data.sellRate ?? data.rooms?.[0]?.rate) || 0)
+  };
+}
+
+function addVacationStop(data = {}) {
+  vacationCityStops.push(newVacationStop(data));
+  renderVacationStops();
+  updateVacationEstimate();
+}
+
+function removeVacationStop(id) {
+  vacationCityStops = vacationCityStops.filter(stop => stop.id !== id);
+  renderVacationStops();
+  updateVacationEstimate();
+}
+
+function getVacationRoomRate(hotel, roomType, date = '') {
+  const season = (hotel?.seasons || []).find(item => date && item.startDate <= date && item.endDate >= date && Number(item[roomType]) > 0);
+  return Math.max(0, Number(season?.[roomType] ?? hotel?.[roomType]) || 0);
+}
+
+function getVacationStopNights(stop) {
+  if (!stop?.checkIn || !stop?.checkOut) return 0;
+  return Math.round((new Date(`${stop.checkOut}T00:00:00`) - new Date(`${stop.checkIn}T00:00:00`)) / 86400000);
+}
+
+function getVacationAvailabilityConflicts(stop) {
+  if (!stop.hotelId || !stop.checkIn || !stop.checkOut) return [];
+  const currentId = String($('vacationPackageEditId')?.value || '');
+  const conflicts = [];
+  (STORE.packages || []).forEach(pkg => {
+    if (pkg.packageKind !== 'vacation' || !['Confirmed', 'Paid'].includes(pkg.status) || String(pkg.id) === currentId) return;
+    [...(pkg.makkahHotels || []), ...(pkg.madinahHotels || [])].forEach(stay => {
+      if (String(stay.hotelId) !== String(stop.hotelId)) return;
+      if ((stay.checkIn || '') < stop.checkOut && (stay.checkOut || '') > stop.checkIn) {
+        conflicts.push(`${pkg.customerName || pkg.name || 'Existing booking'} (${stay.checkIn}–${stay.checkOut})`);
+      }
+    });
+  });
+  return [...new Set(conflicts)];
+}
+
+function renderVacationStops() {
+  const el = $('vacationStops');
+  if (!el) return;
+  const hotels = STORE.vacationHotels || [];
+  const vendors = (STORE.vendors || []).filter(vendor => vendor.type === 'hotel' || vendor.type === 'other');
+  el.innerHTML = vacationCityStops.map((stop, index) => {
+    const country = stop.country.trim().toLocaleLowerCase();
+    const city = stop.city.trim().toLocaleLowerCase();
+    const matches = hotels.filter(hotel =>
+      (!country || String(hotel.country).toLocaleLowerCase() === country) &&
+      (!city || String(hotel.city).toLocaleLowerCase() === city)
+    );
+    const conflicts = getVacationAvailabilityConflicts(stop);
+    const hotel = getVacationHotel(stop.hotelId);
+    const season = (hotel?.seasons || []).find(item =>
+      stop.checkIn && item.startDate <= stop.checkIn && item.endDate >= stop.checkIn && Number(item[stop.roomType]) > 0
+    );
+    return `<div class="vendor-item" style="margin-top:12px">
+      <div class="vendor-item-head"><div class="title">📍 Stop ${index + 1}</div>${vacationCityStops.length > 1 ? `<button type="button" class="remove-btn" onclick="removeVacationStop(${stop.id})">✕ Remove</button>` : ''}</div>
+      <div class="grid-3">
+        <div class="field"><label>Country <span class="req">*</span></label><input value="${esc(stop.country)}" list="vacationCountryOptions" onchange="updateVacationStop(${stop.id},'country',this.value)"></div>
+        <div class="field"><label>City <span class="req">*</span></label><input value="${esc(stop.city)}" list="vacationCityOptions" onchange="updateVacationStop(${stop.id},'city',this.value)"></div>
+        <div class="field"><label>Hotel <span class="req">*</span></label><select onchange="updateVacationStop(${stop.id},'hotelId',this.value)"><option value="">-- Choose hotel --</option>${matches.map(item => `<option value="${escapeAttr(item.id)}" ${String(item.id) === String(stop.hotelId) ? 'selected' : ''}>${esc(item.name)} · ${Number(item.star) || 0}★</option>`).join('')}</select></div>
+        <div class="field"><label>Check-in <span class="req">*</span></label><input type="date" value="${escapeAttr(stop.checkIn)}" onchange="updateVacationStop(${stop.id},'checkIn',this.value)"></div>
+        <div class="field"><label>Check-out <span class="req">*</span></label><input type="date" value="${escapeAttr(stop.checkOut)}" onchange="updateVacationStop(${stop.id},'checkOut',this.value)"></div>
+        <div class="field"><label>Hotel vendor <span class="req">*</span></label><select onchange="updateVacationStop(${stop.id},'vendorId',this.value)"><option value="">-- Choose vendor --</option>${vendors.map(vendor => `<option value="${escapeAttr(vendor.id)}" ${String(vendor.id) === String(stop.vendorId) ? 'selected' : ''}>${esc(vendor.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Room type</label><select onchange="updateVacationStop(${stop.id},'roomType',this.value)">${['single','double','triple','quad'].map(type => `<option value="${type}" ${stop.roomType === type ? 'selected' : ''}>${type[0].toUpperCase()+type.slice(1)}</option>`).join('')}</select></div>
+        <div class="field"><label>Rooms</label><input type="number" min="1" value="${stop.roomCount}" oninput="updateVacationStop(${stop.id},'roomCount',this.value)"></div>
+        <div class="field"><label>Vendor cost / room / night (৳)</label><input type="number" min="0" value="${stop.vendorRate || ''}" oninput="updateVacationStop(${stop.id},'vendorRate',this.value)"></div>
+        <div class="field"><label>Customer sell / room / night (৳)</label><input type="number" min="0" value="${stop.sellRate || ''}" oninput="updateVacationStop(${stop.id},'sellRate',this.value)"></div>
+      </div>
+      ${season ? `<div class="cell-sub" style="margin-top:8px">Seasonal rate selected: ${esc(season.startDate)} – ${esc(season.endDate)}. Base rate applies when no seasonal rate covers check-in.</div>` : ''}
+      ${conflicts.length ? `<div class="auto-package-intro" role="status" style="margin-top:10px;border-color:var(--amber);color:#92400e">⚠️ Advisory only: existing confirmed booking(s) overlap: ${conflicts.map(esc).join('; ')}. Confirm availability with the hotel.</div>` : ''}
+    </div>`;
+  }).join('') || '<div class="cell-sub" style="padding:10px 0">Add a city stop to begin.</div>';
+  const countries = [...new Set(hotels.map(hotel => hotel.country).filter(Boolean))];
+  fillVacationDatalist('vacationCountryOptions', countries);
+  fillVacationDatalist('vacationCityOptions', hotels.map(hotel => hotel.city));
+  if ($('vacationStopCount')) $('vacationStopCount').textContent = String(vacationCityStops.length);
+  const hint = $('vacationHotelHint');
+  if (hint) hint.textContent = `${hotels.length} Vacation Hotel(s) available. Seasonal rate is selected by check-in date; base rate is the fallback. Availability warnings do not reserve rooms.`;
+}
+
+function updateVacationStop(id, field, value) {
+  const stop = vacationCityStops.find(item => item.id === id);
+  if (!stop) return;
+  const oldVendorRate = stop.vendorRate;
+  if (field === 'roomCount') stop.roomCount = Math.max(1, Number(value) || 1);
+  else if (field === 'vendorRate' || field === 'sellRate') stop[field] = Math.max(0, Number(value) || 0);
+  else stop[field] = value;
+  if (field === 'country' || field === 'city') {
+    const hotel = getVacationHotel(stop.hotelId);
+    if (hotel && (hotel.country.toLocaleLowerCase() !== stop.country.toLocaleLowerCase() || hotel.city.toLocaleLowerCase() !== stop.city.toLocaleLowerCase())) {
+      stop.hotelId = '';
+      stop.hotelName = '';
     }
   }
-  const hint = $('vacationHotelHint');
-  if (hint) {
-    hint.textContent = matching.length
-      ? `${matching.length} hotel suggestion(s) for ${strVal('vacationCity')}, ${strVal('vacationCountry')}.`
-      : 'No hotel suggestions for this city yet. Add hotels in Setup → Vacation Hotels.';
+  if (field === 'hotelId') {
+    const hotel = getVacationHotel(value);
+    stop.hotelName = hotel?.name || '';
+    stop.country = hotel?.country || stop.country;
+    stop.city = hotel?.city || stop.city;
+    stop.vendorId = hotel?.vendorId || '';
+    stop.vendorRate = getVacationRoomRate(hotel, stop.roomType, stop.checkIn);
+    if (!stop.sellRate || stop.sellRate === oldVendorRate) stop.sellRate = stop.vendorRate;
   }
-  onVacationHotelChange();
+  if (field === 'roomType' || field === 'checkIn') {
+    const hotel = getVacationHotel(stop.hotelId);
+    stop.vendorRate = getVacationRoomRate(hotel, stop.roomType, stop.checkIn);
+    if (!stop.sellRate || stop.sellRate === oldVendorRate) stop.sellRate = stop.vendorRate;
+  }
+  if (['country', 'city', 'hotelId', 'checkIn', 'checkOut', 'roomType', 'vendorId'].includes(field)) renderVacationStops();
+  updateVacationEstimate();
 }
 
 function addVacationAddon(data = {}) {
@@ -252,73 +407,150 @@ function renderVacationAddons() {
     : '<div class="cell-sub" style="padding:10px 0">No optional transfers, meals, tours, or services added.</div>';
 }
 
-function getVacationRoomRate(hotel, roomType) {
-  return Math.max(0, Number(hotel?.[roomType]) || 0);
-}
-
-function onVacationHotelChange() {
-  const hotel = getVacationHotel($('vacationHotelId')?.value);
-  const vendorSelect = $('vacationHotelVendorId');
-  const selectedHotelId = String($('vacationHotelId')?.value || '');
-  if (vendorSelect && vendorSelect.dataset.hotelId !== selectedHotelId) {
-    vendorSelect.value = hotel?.vendorId || '';
-    vendorSelect.dataset.hotelId = selectedHotelId;
-  }
-  const roomType = strVal('vacationRoomType', 'double');
-  const vendorRate = getVacationRoomRate(hotel, roomType);
-  const sellRate = $('vacationSellRate');
-  const previousMasterRate = Number(sellRate.dataset.masterRate || 0);
-  $('vacationVendorRate').value = vendorRate || '';
-  if (hotel && (!sellRate.value || Number(sellRate.value) === previousMasterRate)) {
-    sellRate.value = vendorRate || '';
-  }
-  sellRate.dataset.masterRate = String(vendorRate || 0);
+function addVacationFlight(data = {}) {
+  vacationFlightCounter += 1;
+  vacationFlightItems.push({
+    id: vacationFlightCounter,
+    paymentItemId: data.paymentItemId || `vacation_flight_${Date.now()}_${vacationFlightCounter}`,
+    masterFlightId: data.masterFlightId || data.flightId || '',
+    tripType: data.tripType || 'round_trip',
+    from: data.from || '',
+    to: data.to || '',
+    airline: data.airline || '',
+    returnFrom: data.returnFrom || '',
+    returnTo: data.returnTo || '',
+    returnAirline: data.returnAirline || '',
+    vendorId: data.vendorId || '',
+    fareAdult: Number(data.fareAdult ?? data.fare ?? 0) || 0,
+    costAdult: Number(data.costAdult ?? data.netPrice ?? 0) || 0,
+    fareChild: Number(data.fareChild) || 0,
+    costChild: Number(data.costChild) || 0,
+    fareInfant: Number(data.fareInfant) || 0,
+    costInfant: Number(data.costInfant) || 0
+  });
+  renderVacationFlights();
   updateVacationEstimate();
 }
 
-function onVacationRoomTypeChange() {
-  const hotel = getVacationHotel($('vacationHotelId')?.value);
-  const rate = getVacationRoomRate(hotel, strVal('vacationRoomType', 'double'));
-  $('vacationVendorRate').value = rate || '';
-  if (!$('vacationSellRate').value || Number($('vacationSellRate').value) === Number($('vacationSellRate').dataset.masterRate || 0)) {
-    $('vacationSellRate').value = rate || '';
-  }
-  $('vacationSellRate').dataset.masterRate = String(rate || 0);
+function updateVacationFlight(id, field, value) {
+  const item = vacationFlightItems.find(flight => flight.id === id);
+  if (!item) return;
+  if (field === 'masterFlightId') {
+    const master = STORE.flights.find(flight => String(flight.id) === String(value));
+    item.masterFlightId = value;
+    if (master) {
+      ['tripType','from','to','airline','returnFrom','returnTo','returnAirline','fareAdult','costAdult','fareChild','costChild','fareInfant','costInfant']
+        .forEach(key => { item[key] = master[key] ?? item[key]; });
+      item.vendorId = master.vendorId || '';
+    }
+    renderVacationFlights();
+  } else if (['fareAdult','costAdult','fareChild','costChild','fareInfant','costInfant'].includes(field)) {
+    item[field] = Math.max(0, Number(value) || 0);
+  } else item[field] = value;
   updateVacationEstimate();
+}
+
+function removeVacationFlight(id) {
+  vacationFlightItems = vacationFlightItems.filter(item => item.id !== id);
+  renderVacationFlights();
+  updateVacationEstimate();
+}
+
+function renderVacationFlights() {
+  const el = $('vacationFlights');
+  if (!el) return;
+  const vendors = (STORE.vendors || []).filter(vendor => vendor.type === 'flight' || vendor.type === 'other');
+  el.innerHTML = vacationFlightItems.map(item => `<div class="vendor-item" style="margin-top:10px">
+    <div class="vendor-item-head"><div class="title">✈ ${esc(item.from || 'Flight')} → ${esc(item.to || 'Select route')}</div><button type="button" class="remove-btn" onclick="removeVacationFlight(${item.id})">✕ Remove</button></div>
+    <div class="grid-3">
+      <div class="field"><label>Flight master</label><select onchange="updateVacationFlight(${item.id},'masterFlightId',this.value)"><option value="">-- Select route --</option>${(STORE.flights || []).map(flight => `<option value="${escapeAttr(flight.id)}" ${String(item.masterFlightId) === String(flight.id) ? 'selected' : ''}>${esc(flight.from)} → ${esc(flight.to)} · ${esc(flight.airline || 'Airline')}</option>`).join('')}</select></div>
+      <div class="field"><label>Flight vendor <span class="req">*</span></label><select onchange="updateVacationFlight(${item.id},'vendorId',this.value)"><option value="">-- Choose flight vendor --</option>${vendors.map(vendor => `<option value="${escapeAttr(vendor.id)}" ${String(item.vendorId) === String(vendor.id) ? 'selected' : ''}>${esc(vendor.name)}</option>`).join('')}</select></div>
+      <div class="field"><label>Airline</label><input value="${esc(item.airline)}" oninput="updateVacationFlight(${item.id},'airline',this.value)"></div>
+      ${[['fareAdult','Adult sell'],['costAdult','Adult vendor'],['fareChild','Child sell'],['costChild','Child vendor'],['fareInfant','Infant sell'],['costInfant','Infant vendor']].map(([key,label]) => `<div class="field"><label>${label} / person (৳)</label><input type="number" min="0" value="${item[key] || ''}" oninput="updateVacationFlight(${item.id},'${key}',this.value)"></div>`).join('')}
+    </div>
+  </div>`).join('') || '<div class="cell-sub" style="padding:10px 0">No flights added.</div>';
+  if ($('vacationFlightCount')) $('vacationFlightCount').textContent = String(vacationFlightItems.length);
+}
+
+function addVacationInstallment(data = {}) {
+  vacationInstallmentCounter += 1;
+  vacationInstallments.push({ id: vacationInstallmentCounter, label: data.label || '', dueDate: data.dueDate || '', amount: Math.max(0, Number(data.amount) || 0) });
+  renderVacationInstallments();
+}
+
+function updateVacationInstallment(id, field, value) {
+  const item = vacationInstallments.find(installment => installment.id === id);
+  if (!item) return;
+  item[field] = field === 'amount' ? Math.max(0, Number(value) || 0) : value;
+}
+
+function removeVacationInstallment(id) {
+  vacationInstallments = vacationInstallments.filter(item => item.id !== id);
+  renderVacationInstallments();
+}
+
+function renderVacationInstallments() {
+  const el = $('vacationInstallments');
+  if (!el) return;
+  el.innerHTML = vacationInstallments.map((item, index) => `<div class="grid-3" style="margin-top:10px">
+    <div class="field"><label>Installment ${index + 1} label</label><input value="${esc(item.label)}" placeholder="e.g. Booking advance" oninput="updateVacationInstallment(${item.id},'label',this.value)"></div>
+    <div class="field"><label>Due date <span class="req">*</span></label><input type="date" value="${escapeAttr(item.dueDate)}" onchange="updateVacationInstallment(${item.id},'dueDate',this.value)"></div>
+    <div class="field"><label>Amount (৳) <span class="req">*</span></label><div style="display:flex;gap:6px"><input type="number" min="0" value="${item.amount || ''}" oninput="updateVacationInstallment(${item.id},'amount',this.value)"><button type="button" class="btn btn-ghost btn-sm" onclick="removeVacationInstallment(${item.id})">✕</button></div></div>
+  </div>`).join('') || '<div class="cell-sub" style="padding:10px 0">No installments scheduled.</div>';
+}
+
+function getVacationPackagePaid(pkg) {
+  return typeof getPackagePaid === 'function' ? getPackagePaid(pkg) : Math.max(0, Number(pkg?.advanceAmount) || 0);
+}
+
+function getVacationInstallmentBalances(pkg) {
+  let remainingPaid = getVacationPackagePaid(pkg);
+  return (pkg?.installments || []).slice().sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate))).map(item => {
+    const amount = Math.max(0, Number(item.amount) || 0);
+    const paid = Math.min(amount, remainingPaid);
+    remainingPaid -= paid;
+    return { ...item, amount, paid, remaining: Math.max(0, amount - paid) };
+  });
 }
 
 function getVacationNights() {
-  const checkIn = strVal('vacationCheckIn');
-  const checkOut = strVal('vacationCheckOut');
-  if (!checkIn || !checkOut) return 0;
-  return Math.round((new Date(`${checkOut}T00:00:00`) - new Date(`${checkIn}T00:00:00`)) / 86400000);
+  return vacationCityStops.reduce((sum, stop) => sum + Math.max(0, getVacationStopNights(stop)), 0);
+}
+
+function getVacationDateRange() {
+  const dates = vacationCityStops.flatMap(stop => [stop.checkIn, stop.checkOut]).filter(Boolean).sort();
+  return { checkIn: dates[0] || '', checkOut: dates[dates.length - 1] || '' };
 }
 
 function updateVacationEstimate() {
   const nights = getVacationNights();
-  const rooms = Math.max(0, Number($('vacationRoomCount')?.value) || 0);
-  const rate = Math.max(0, Number($('vacationSellRate')?.value) || 0);
   const pax = Math.max(0, Number($('vacationPaxAdult')?.value) || 0) +
     Math.max(0, Number($('vacationPaxChild')?.value) || 0);
+  const adults = Math.max(0, Number($('vacationPaxAdult')?.value) || 0);
+  const children = Math.max(0, Number($('vacationPaxChild')?.value) || 0);
+  const infants = Math.max(0, Number($('vacationPaxInfant')?.value) || 0);
+  const hotelSellTotal = vacationCityStops.reduce((sum, stop) => sum + getVacationStopNights(stop) * stop.roomCount * stop.sellRate, 0);
+  const hotelVendorCost = vacationCityStops.reduce((sum, stop) => sum + getVacationStopNights(stop) * stop.roomCount * stop.vendorRate, 0);
+  const flightSell = vacationFlightItems.reduce((sum, flight) => sum + flight.fareAdult * adults + flight.fareChild * children + flight.fareInfant * infants, 0);
+  const flightCost = vacationFlightItems.reduce((sum, flight) => sum + flight.costAdult * adults + flight.costChild * children + flight.costInfant * infants, 0);
   const addonSell = vacationAddonItems.reduce((sum, item) =>
     sum + item.price * (item.priceType === 'per_person' ? pax : 1), 0);
   const addonCost = vacationAddonItems.reduce((sum, item) =>
     sum + item.vendorCost * (item.priceType === 'per_person' ? pax : 1), 0);
-  const hotelVendorCost = Math.max(0, Number($('vacationVendorRate')?.value) || 0) * nights * rooms;
   const serviceFee = Math.max(0, Number($('vacationServiceFee')?.value) || 0);
   const discount = Math.max(0, Number($('vacationDiscount')?.value) || 0);
   const vatPercent = Math.max(0, Number($('vacationVatPercent')?.value) || 0);
-  const subtotal = nights * rooms * rate + addonSell;
+  const subtotal = hotelSellTotal + flightSell + addonSell;
   const vat = Math.round(subtotal * vatPercent / 100);
   const total = Math.max(0, subtotal + vat + serviceFee - discount);
-  const vendorTotal = hotelVendorCost + addonCost;
+  const vendorTotal = hotelVendorCost + flightCost + addonCost;
   const profit = total - vendorTotal - vat - serviceFee;
   const pkg = STORE.packages.find(item => String(item.id) === String($('vacationPackageEditId')?.value || ''));
   const paid = pkg && typeof getPackagePaid === 'function' ? getPackagePaid(pkg) : 0;
   const estimate = $('vacationPackageEstimate');
   const meta = $('vacationPackageEstimateMeta');
   if (estimate) estimate.textContent = fmt(total);
-  if (meta) meta.textContent = `${nights} night(s) · ${rooms} room(s) · Hotel ${fmt(nights * rooms * rate)} · Add-ons ${fmt(addonSell)} · VAT ${fmt(vat)} · Fee ${fmt(serviceFee)} · Discount ${fmt(discount)}`;
+  if (meta) meta.textContent = `${vacationCityStops.length} stop(s) · ${nights} hotel night(s) · Hotel ${fmt(hotelSellTotal)} · Flights ${fmt(flightSell)} · Add-ons ${fmt(addonSell)} · VAT ${fmt(vat)} · Fee ${fmt(serviceFee)} · Discount ${fmt(discount)}`;
   if ($('vacationVendorTotal')) $('vacationVendorTotal').textContent = fmt(vendorTotal);
   if ($('vacationProfit')) $('vacationProfit').textContent = fmt(profit);
   if ($('vacationPaid')) $('vacationPaid').textContent = fmt(paid);
@@ -331,17 +563,18 @@ async function openVacationPackageModal(packageData = null) {
     return;
   }
   const pkg = packageData && typeof packageData === 'object' ? packageData : null;
-  const hotelStay = pkg?.makkahHotels?.[0] || null;
-  const room = hotelStay?.rooms?.[0] || null;
+  const savedStays = [...(pkg?.makkahHotels || []), ...(pkg?.madinahHotels || [])];
   vacationAddonItems = [];
   vacationAddonCounter = 0;
+  vacationCityStops = [];
+  vacationStopCounter = 0;
+  vacationFlightItems = [];
+  vacationFlightCounter = 0;
+  vacationInstallments = [];
+  vacationInstallmentCounter = 0;
   $('vacationPackageEditId').value = pkg?.id || '';
   $('vacationPackageHeading').textContent = pkg ? '✏️ Edit Vacation Package' : '🏖️ Create Vacation Package';
   $('vacationPackageName').value = pkg?.name || '';
-  $('vacationCountry').value = pkg?.destinationCountry || hotelStay?.country || '';
-  $('vacationCity').value = pkg?.destinationCity || hotelStay?.city || '';
-  $('vacationCheckIn').value = pkg?.checkIn || '';
-  $('vacationCheckOut').value = pkg?.checkOut || '';
   $('vacationCustomerName').value = pkg?.customerName || '';
   $('vacationCustomerPhone').value = pkg?.customerPhone || '';
   $('vacationCustomerEmail').value = pkg?.customerEmail || '';
@@ -350,9 +583,6 @@ async function openVacationPackageModal(packageData = null) {
   $('vacationPaxAdult').value = pkg?.paxAdult ?? 2;
   $('vacationPaxChild').value = pkg?.paxChild ?? 0;
   $('vacationPaxInfant').value = pkg?.paxInfant ?? 0;
-  $('vacationRoomType').value = room?.type || 'double';
-  $('vacationRoomCount').value = hotelStay?.rooms?.length || 1;
-  $('vacationSellRate').value = room?.rate || '';
   $('vacationServiceFee').value = pkg?.serviceFeeAmount || 0;
   $('vacationDiscount').value = pkg?.discountAmount || 0;
   $('vacationStatus').value = pkg?.status || 'Draft';
@@ -366,10 +596,18 @@ async function openVacationPackageModal(packageData = null) {
   $('vacationCancellationPolicy').value = pkg?.cancellationPolicy || '';
   $('vacationNotes').value = pkg?.notes || '';
   $('vacationPackageError').textContent = '';
-  $('vacationHotelId').value = '';
-  $('vacationHotelVendorId').value = '';
-  $('vacationHotelVendorId').dataset.hotelId = '';
-  $('vacationSellRate').dataset.masterRate = '0';
+  vacationCityStops = savedStays.map(stay => {
+    const room = stay.rooms?.[0] || {};
+    return newVacationStop({
+      ...stay,
+      roomType: room.type || 'double',
+      roomCount: stay.rooms?.length || 1,
+      vendorRate: room.vendorRate ?? room.manualVendorRate ?? getVacationRoomRate(getVacationHotel(stay.hotelId), room.type || 'double', stay.checkIn),
+      sellRate: room.rate || 0
+    });
+  });
+  (pkg?.flights || []).forEach(item => addVacationFlight(item));
+  vacationInstallments = (pkg?.installments || []).map(item => ({ id: ++vacationInstallmentCounter, label: item.label || '', dueDate: item.dueDate || '', amount: Number(item.amount) || 0 }));
   try {
     const settings = await dbGetSetting('settings') || {};
     $('vacationVatPercent').value = pkg?.vatPercent ?? settings.vatPercent ?? 0;
@@ -378,16 +616,12 @@ async function openVacationPackageModal(packageData = null) {
     $('vacationVatPercent').value = pkg?.vatPercent ?? 0;
   }
   refreshVacationPackageOptions();
-  if (hotelStay?.hotelId && getVacationHotel(hotelStay.hotelId)) {
-    $('vacationHotelId').value = String(hotelStay.hotelId);
-    $('vacationHotelVendorId').value = hotelStay.vendorId || getVacationHotel(hotelStay.hotelId).vendorId || '';
-    $('vacationHotelVendorId').dataset.hotelId = String(hotelStay.hotelId);
-    $('vacationVendorRate').value = room?.vendorRate ?? getVacationRoomRate(getVacationHotel(hotelStay.hotelId), room?.type || 'double');
-    $('vacationSellRate').dataset.masterRate = String($('vacationVendorRate').value || 0);
-    updateVacationEstimate();
-  }
+  if (!vacationCityStops.length) vacationCityStops.push(newVacationStop());
+  renderVacationStops();
   (pkg?.services || []).forEach(item => addVacationAddon(item));
   if (!pkg?.services?.length) renderVacationAddons();
+  renderVacationFlights();
+  renderVacationInstallments();
   updateVacationEstimate();
   openModal('vacationPackageModal');
 }
@@ -423,46 +657,67 @@ async function saveVacationPackage(collectAfterSave = false) {
     toast('Only an admin can create or edit packages.', 'error');
     return;
   }
-  const country = strVal('vacationCountry').trim();
-  const city = strVal('vacationCity').trim();
   const customerName = strVal('vacationCustomerName').trim();
   const customerPhone = strVal('vacationCustomerPhone').trim();
   const customerEmail = strVal('vacationCustomerEmail').trim();
   const customerPassport = strVal('vacationCustomerPassport').trim();
   const customerNationality = strVal('vacationCustomerNationality').trim();
-  const checkIn = strVal('vacationCheckIn');
-  const checkOut = strVal('vacationCheckOut');
   const adult = Math.max(0, parseInt(strVal('vacationPaxAdult'), 10) || 0);
   const child = Math.max(0, parseInt(strVal('vacationPaxChild'), 10) || 0);
-  const roomsCount = Math.max(0, parseInt(strVal('vacationRoomCount'), 10) || 0);
-  const roomType = strVal('vacationRoomType', 'double');
-  const hotel = getVacationHotel($('vacationHotelId').value);
-  const vendorRate = Math.max(0, Number($('vacationVendorRate').value) || 0);
-  const hotelVendorId = $('vacationHotelVendorId').value || hotel?.vendorId || '';
-  const sellRate = Math.max(0, Number($('vacationSellRate').value) || 0);
+  const infant = Math.max(0, parseInt(strVal('vacationPaxInfant'), 10) || 0);
+  const dateRange = getVacationDateRange();
   const nights = getVacationNights();
-  const capacity = ROOM_CAPACITY[roomType] || 2;
+  const days = dateRange.checkIn && dateRange.checkOut
+    ? Math.round((new Date(`${dateRange.checkOut}T00:00:00`) - new Date(`${dateRange.checkIn}T00:00:00`)) / 86400000) + 1
+    : 0;
   const errorEl = $('vacationPackageError');
   const errors = [];
 
-  if (!country || !city) errors.push('Enter a destination country and city.');
-  if (!hotel || String(hotel.country).toLocaleLowerCase() !== country.toLocaleLowerCase() || String(hotel.city).toLocaleLowerCase() !== city.toLocaleLowerCase()) {
-    errors.push('Choose a hotel suggestion matching the selected country and city.');
-  }
-  if (!checkIn || !checkOut || nights <= 0) errors.push('Choose valid check-in and check-out dates.');
+  if (!vacationCityStops.length) errors.push('Add at least one city stop.');
+  vacationCityStops.forEach((stop, index) => {
+    const hotel = getVacationHotel(stop.hotelId);
+    const stopNights = getVacationStopNights(stop);
+    const roomCapacity = ROOM_CAPACITY[stop.roomType] || 2;
+    if (!stop.country.trim() || !stop.city.trim()) errors.push(`Enter a country and city for stop ${index + 1}.`);
+    if (!hotel || String(hotel.country).toLocaleLowerCase() !== stop.country.toLocaleLowerCase() || String(hotel.city).toLocaleLowerCase() !== stop.city.toLocaleLowerCase()) {
+      errors.push(`Choose a hotel matching the country and city for stop ${index + 1}.`);
+    }
+    if (!stop.checkIn || !stop.checkOut || stopNights <= 0) errors.push(`Choose valid dates for stop ${index + 1}.`);
+    if (stop.roomCount < 1) errors.push(`At least one room is required for stop ${index + 1}.`);
+    if ((adult + child) > stop.roomCount * roomCapacity) errors.push(`Rooms at stop ${index + 1} fit up to ${stop.roomCount * roomCapacity} guests.`);
+    if (stop.vendorRate <= 0) errors.push(`Enter a vendor room rate for stop ${index + 1}.`);
+    if (stop.vendorRate > 0 && !stop.vendorId) errors.push(`Assign a hotel vendor for stop ${index + 1}.`);
+    if (stop.sellRate <= 0) errors.push(`Enter a customer sell rate for stop ${index + 1}.`);
+  });
   if (!customerName) errors.push('Customer name is required.');
   if (adult < 1) errors.push('At least one adult is required.');
-  if (roomsCount < 1) errors.push('At least one room is required.');
-  if ((adult + child) > roomsCount * capacity) errors.push(`The selected rooms fit up to ${roomsCount * capacity} guests.`);
   const itineraryLineCount = strVal('vacationItinerary').split(/\r?\n/).filter(line => line.trim()).length;
-  if (itineraryLineCount > nights + 1) errors.push(`The itinerary can have at most ${nights + 1} days for this trip.`);
-  if (vendorRate <= 0) errors.push(`No ${roomType} vendor cost for this hotel. Add the room rate in Vacation Hotels.`);
-  if (vendorRate > 0 && !hotelVendorId) errors.push('Assign a hotel vendor so its cost appears in the vendor ledger.');
-  if (sellRate <= 0) errors.push('Enter a customer sell price greater than zero.');
+  if (!dateRange.checkIn || !dateRange.checkOut || days <= 0) errors.push('Choose valid trip dates.');
+  if (itineraryLineCount > days) errors.push(`The itinerary can have at most ${days} days for this trip.`);
   vacationAddonItems.forEach((item, index) => {
     if (!item.name.trim()) errors.push(`Add a name for add-on ${index + 1}.`);
     if (item.vendorCost > 0 && !item.vendorId) errors.push(`Choose a vendor for ${item.name || `add-on ${index + 1}`} so its cost appears in the vendor ledger.`);
   });
+  vacationFlightItems.forEach((item, index) => {
+    if (!item.from.trim() || !item.to.trim()) errors.push(`Choose a route for flight ${index + 1}.`);
+    if ((item.costAdult + item.costChild + item.costInfant) > 0 && !item.vendorId) errors.push(`Choose a Flight vendor for flight ${index + 1}.`);
+  });
+  vacationInstallments.forEach((item, index) => {
+    if (!item.dueDate || !(Number(item.amount) > 0)) errors.push(`Installment ${index + 1} needs a due date and amount greater than zero.`);
+  });
+  const chargeablePax = adult + child;
+  const plannedHotelSell = vacationCityStops.reduce((sum, stop) => sum + getVacationStopNights(stop) * stop.roomCount * stop.sellRate, 0);
+  const plannedFlightSell = vacationFlightItems.reduce((sum, flight) =>
+    sum + flight.fareAdult * adult + flight.fareChild * child + flight.fareInfant * infant, 0);
+  const plannedAddonSell = vacationAddonItems.reduce((sum, item) =>
+    sum + item.price * (item.priceType === 'per_person' ? chargeablePax : 1), 0);
+  const plannedSubtotal = plannedHotelSell + plannedFlightSell + plannedAddonSell;
+  const plannedTotal = Math.max(0,
+    plannedSubtotal + Math.round(plannedSubtotal * (Number($('vacationVatPercent').value) || 0) / 100) +
+    Math.max(0, Number($('vacationServiceFee').value) || 0) -
+    Math.max(0, Number($('vacationDiscount').value) || 0));
+  const plannedInstallmentTotal = vacationInstallments.reduce((sum, item) => sum + Number(item.amount || 0), 0);
+  if (plannedInstallmentTotal > plannedTotal + 0.01) errors.push('Installment amounts cannot exceed the package total.');
   if (errors.length) {
     errorEl.textContent = errors.join(' ');
     return;
@@ -516,65 +771,91 @@ async function saveVacationPackage(collectAfterSave = false) {
       price: Math.max(0, Number(item.price) || 0),
       vendorCost: Math.max(0, Number(item.vendorCost) || 0)
     }));
-    const hotelSellTotal = nights * roomsCount * sellRate;
-    const hotelVendorTotal = nights * roomsCount * vendorRate;
+    const stops = vacationCityStops.map((stop, index) => {
+      const hotel = getVacationHotel(stop.hotelId);
+      const stopNights = getVacationStopNights(stop);
+      return {
+        id: index + 1,
+        hotelId: hotel.id,
+        vendorId: stop.vendorId,
+        vendorName: (STORE.vendors || []).find(vendor => String(vendor.id) === String(stop.vendorId))?.name || '',
+        name: hotel.name,
+        city: stop.city.trim(),
+        country: stop.country.trim(),
+        distance: '',
+        star: hotel.star,
+        checkIn: stop.checkIn,
+        checkOut: stop.checkOut,
+        imageIds: hotel.imageIds || [],
+        rooms: vacationRoomAssignments(adult, child, stop.roomCount, stop.roomType, stopNights, stop.sellRate, stop.vendorRate)
+      };
+    });
+    const hotelSellTotal = vacationCityStops.reduce((sum, stop) => sum + getVacationStopNights(stop) * stop.roomCount * stop.sellRate, 0);
+    const hotelVendorTotal = vacationCityStops.reduce((sum, stop) => sum + getVacationStopNights(stop) * stop.roomCount * stop.vendorRate, 0);
+    const flights = vacationFlightItems.map(item => ({
+      ...item,
+      flightId: item.masterFlightId || '',
+      vendorCostExplicit: true,
+      totalSell: item.fareAdult * adult + item.fareChild * child + item.fareInfant * infant,
+      totalNet: item.costAdult * adult + item.costChild * child + item.costInfant * infant
+    }));
+    const flightSellTotal = flights.reduce((sum, item) => sum + item.totalSell, 0);
+    const flightVendorTotal = flights.reduce((sum, item) => sum + item.totalNet, 0);
     const serviceCost = services.reduce((sum, item) =>
       sum + item.price * (item.priceType === 'per_person' ? paxChargeable : 1), 0);
     const vendorServiceCost = services.reduce((sum, item) =>
       sum + item.vendorCost * (item.priceType === 'per_person' ? paxChargeable : 1), 0);
-    const subTotal = hotelSellTotal + serviceCost;
+    const subTotal = hotelSellTotal + flightSellTotal + serviceCost;
     const vatPercent = Math.max(0, Number($('vacationVatPercent').value) || 0);
     const vatAmount = Math.round(subTotal * vatPercent / 100);
     const serviceFeeAmount = Math.max(0, Number($('vacationServiceFee').value) || 0);
     const discountAmount = Math.max(0, Number($('vacationDiscount').value) || 0);
     const grandTotal = Math.max(0, subTotal + vatAmount + serviceFeeAmount - discountAmount);
-    const vendorTotal = hotelVendorTotal + vendorServiceCost;
-    const name = strVal('vacationPackageName').trim() || `${city} Vacation Package`;
+    const vendorTotal = hotelVendorTotal + flightVendorTotal + vendorServiceCost;
+    const cities = [...new Set(vacationCityStops.map(stop => stop.city.trim()).filter(Boolean))];
+    const countries = [...new Set(vacationCityStops.map(stop => stop.country.trim()).filter(Boolean))];
+    const destinationCity = cities.join(' → ');
+    const destinationCountry = countries.join(', ');
+    const name = strVal('vacationPackageName').trim() || `${destinationCity} Vacation Package`;
     const refNo = previous?.refNo || await generateQuotationRef();
     const textItems = id => strVal(id).split(/\r?\n/).map(text => text.trim()).filter(Boolean)
       .map((text, index) => ({ id: index + 1, text }));
     const itinerary = strVal('vacationItinerary').split(/\r?\n/).map(text => text.trim()).filter(Boolean)
-      .map((description, index) => ({ day: index + 1, title: `Day ${index + 1}`, description, city, date: '' }));
+      .map((description, index) => ({ day: index + 1, title: `Day ${index + 1}`, description, city: cities[Math.min(index, cities.length - 1)] || '', date: '' }));
     const inclusionItems = textItems('vacationInclusions');
     const exclusionItems = textItems('vacationExclusions');
-    const stay = {
-      id: 1,
-      hotelId: hotel.id,
-      vendorId: hotelVendorId,
-      vendorName: (STORE.vendors || []).find(vendor => String(vendor.id) === String(hotelVendorId))?.name || '',
-      name: hotel.name,
-      city,
-      country,
-      distance: '',
-      star: hotel.star,
-      checkIn,
-      checkOut,
-      imageIds: hotel.imageIds || [],
-      rooms: vacationRoomAssignments(adult, child, roomsCount, roomType, nights, sellRate, vendorRate)
-    };
+    const installments = vacationInstallments.map((item, index) => ({
+      id: `installment_${index + 1}`,
+      label: item.label.trim() || `Installment ${index + 1}`,
+      dueDate: item.dueDate,
+      amount: Number(item.amount)
+    }));
+    const firstRoomType = vacationCityStops[0]?.roomType || 'double';
+    const totalRooms = vacationCityStops.reduce((sum, stop) => sum + stop.roomCount, 0);
+    const status = strVal('vacationStatus', 'Draft');
     const packageData = {
       ...(previous || {}),
       id: previous?.id || Date.now(),
       userId: previous?.userId || currentUid,
       packageKind: 'vacation',
-      destinationCountry: country,
-      destinationCity: city,
+      destinationCountry,
+      destinationCity,
       refNo,
       name,
       type: previous?.type || 'Standard',
-      status: strVal('vacationStatus', 'Draft'),
-      checkIn,
-      checkOut,
-      start: checkIn,
-      end: checkOut,
+      status,
+      checkIn: dateRange.checkIn,
+      checkOut: dateRange.checkOut,
+      start: dateRange.checkIn,
+      end: dateRange.checkOut,
       nights,
-      days: nights + 1,
-      duration: `${nights}N / ${nights + 1}D`,
+      days,
+      duration: `${nights}N / ${days}D`,
       paxAdult: adult,
       paxChild: child,
       paxInfant: Math.max(0, parseInt(strVal('vacationPaxInfant'), 10) || 0),
-      roomSharing: roomType,
-      roomCount: roomsCount,
+      roomSharing: firstRoomType,
+      roomCount: totalRooms,
       customerId,
       customerName,
       customerPhone,
@@ -587,21 +868,22 @@ async function saveVacationPackage(collectAfterSave = false) {
       reference: strVal('vacationReference').trim(),
       cancellationPolicy: strVal('vacationCancellationPolicy').trim(),
       paymentTerms: textItems('vacationPaymentTerms'),
-      makkahHotels: [stay],
+      makkahHotels: stops,
       madinahHotels: [],
       hotelStayOrder: ['makkah', 'madinah'],
-      flights: [],
+      flights,
       transports: [],
       visas: [],
       ziyarahTransport: [],
       services,
-      inclusions: inclusionItems.length ? inclusionItems : [{ id: 1, text: `${hotel.name} accommodation in ${city}` }],
+      inclusions: inclusionItems.length ? inclusionItems : [{ id: 1, text: `Hotel accommodation in ${destinationCity}` }],
       exclusions: exclusionItems.length ? exclusionItems : [{ id: 1, text: 'Flights, meals, transfers, and other services unless listed above' }],
       itinerary,
       hotelCost: hotelSellTotal,
       vendorHotelCost: hotelVendorTotal,
-      flightCost: 0,
-      vendorFlightCost: 0,
+      flightCost: flightSellTotal,
+      vendorFlightCost: flightVendorTotal,
+      flightProfit: flightSellTotal - flightVendorTotal,
       transportCost: 0,
       vendorTransportCost: 0,
       visaCost: 0,
@@ -621,6 +903,7 @@ async function saveVacationPackage(collectAfterSave = false) {
       markupAmount: 0,
       discountAmount,
       advanceAmount: previous?.advanceAmount || 0,
+      installments,
       grandTotal,
       dueAmount: Math.max(0, grandTotal - Number(previous?.advanceAmount || 0)),
       actualProfit: grandTotal - vendorTotal - vatAmount - serviceFeeAmount,
@@ -640,6 +923,13 @@ async function saveVacationPackage(collectAfterSave = false) {
     if (typeof renderAccounts === 'function') renderAccounts();
     updateSidebarBadges();
     toast(previous ? 'Vacation package updated.' : `Vacation package saved as ${packageData.status}.`);
+    if (status === 'Confirmed' && typeof saveVacationBookingConfirmation === 'function') {
+      try {
+        await saveVacationBookingConfirmation(packageData);
+      } catch (documentError) {
+        toast('Package saved, but booking confirmation could not be saved: ' + documentError.message, 'error');
+      }
+    }
     if (collectAfterSave && typeof openPaymentModal === 'function') {
       openPaymentModal('customer', Number(customerId), Number(packageData.id));
     }

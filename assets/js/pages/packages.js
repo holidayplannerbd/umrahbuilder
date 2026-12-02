@@ -315,11 +315,13 @@ async function viewPackage(id) {
       Number(f.fareChild || 0) * paxChild +
       Number(f.fareInfant || 0) * paxInfant
     ));
-    const netTotal = Number(f.totalNet || (
-      Number(f.costAdult || f.netPrice || f.fareAdult || f.fare || 0) * paxAdult +
-      Number(f.costChild || f.fareChild || 0) * paxChild +
-      Number(f.costInfant || f.fareInfant || 0) * paxInfant
-    ));
+    const netTotal = f.vendorCostExplicit
+      ? Number(f.totalNet || 0)
+      : Number(f.totalNet || (
+        Number(f.costAdult || f.netPrice || f.fareAdult || f.fare || 0) * paxAdult +
+        Number(f.costChild || f.fareChild || 0) * paxChild +
+        Number(f.costInfant || f.fareInfant || 0) * paxInfant
+      ));
     const profit = sellTotal - netTotal;
 
     return `<div style="padding:12px 14px;background:var(--bg-2);border-radius:10px;margin-bottom:6px">
@@ -464,12 +466,23 @@ async function viewPackage(id) {
 
   const customerDue = Math.max(0, (p.grandTotal || 0) - customerPaidForPkg);
   const vendorDuePkg = Math.max(0, (p.totalVendorCost || 0) - vendorPaidForPkg);
+  const installmentBalances = p.packageKind === 'vacation' && typeof getVacationInstallmentBalances === 'function'
+    ? getVacationInstallmentBalances(p)
+    : [];
+  const installmentScheduleHtml = installmentBalances.length
+    ? `<div class="vendor-allocation-card" style="margin-top:16px"><h4>📅 Installment Schedule</h4><div class="table-wrap"><table>
+      <thead><tr><th>Installment</th><th>Due date</th><th>Amount</th><th>Paid</th><th>Remaining</th></tr></thead>
+      <tbody>${installmentBalances.map(item => `<tr><td>${esc(item.label || 'Installment')}</td><td>${esc(item.dueDate || '—')}</td><td>${fmt(item.amount)}</td><td style="color:var(--green)">${fmt(item.paid)}</td><td style="color:${item.remaining > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(item.remaining)}</td></tr>`).join('')}</tbody>
+    </table></div></div>`
+    : '';
 
   const hotelVendorBreakdown = renderHotelVendorBreakdown(p);
 
-  /* ⭐ Vendor payments — Flight EXCLUDED */
+  /* Vendor payments by category */
   const hotelCost = p.vendorHotelCost || 0;
   const hotelPaid = vendorPaymentsByCategory.hotel || 0;
+  const flightCost = p.vendorFlightCost || 0;
+  const flightPaid = vendorPaymentsByCategory.flight || 0;
   const transportCost = p.vendorTransportCost || 0;
   const transportPaid = vendorPaymentsByCategory.transport || 0;
   const visaCost = p.vendorVisaCost || 0;
@@ -479,9 +492,8 @@ async function viewPackage(id) {
   const ziyarahCost = p.vendorZiyarahCost || 0;
   const ziyarahPaid = vendorPaymentsByCategory.ziyarah || 0;
 
-  /* ⭐ Total = Hotel + Transport + Visa + Service + Ziyarah (Flight nai) */
-  const totalCost = hotelCost + transportCost + visaCost + serviceCost + ziyarahCost;
-  const totalPaid = hotelPaid + transportPaid + visaPaid + servicePaid + ziyarahPaid;
+  const totalCost = hotelCost + flightCost + transportCost + visaCost + serviceCost + ziyarahCost;
+  const totalPaid = hotelPaid + flightPaid + transportPaid + visaPaid + servicePaid + ziyarahPaid;
   const totalDue = Math.max(0, totalCost - totalPaid);
 
   /* ⭐ Helper: render one category card */
@@ -545,40 +557,12 @@ async function viewPackage(id) {
 
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
         ${renderVendorCategory('🕌', 'Hotel', 'hotel', hotelCost, hotelPaid)}
+        ${renderVendorCategory('✈', 'Flight', 'flight', flightCost, flightPaid)}
         ${renderVendorCategory('▣', 'Transport', 'transport', transportCost, transportPaid)}
         ${renderVendorCategory('▤', 'Visa', 'visa', visaCost, visaPaid)}
         ${renderVendorCategory('▦', 'Service', 'service', serviceCost, servicePaid)}
         ${renderVendorCategory('★', 'Ziyarah', 'ziyarah', ziyarahCost, ziyarahPaid)}
       </div>
-
-      ${(p.vendorFlightCost || 0) > 0 ? `
-        <div style="margin-top:12px;padding:14px;background:linear-gradient(135deg,#eff6ff,var(--card));border:1.5px solid var(--blue);border-radius:12px">
-          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
-            <div>
-              <div style="font-size:12.5px;font-weight:800;color:var(--blue);display:flex;align-items:center;gap:6px">
-                ✈ Flight — Net vs Sell
-              </div>
-              <div style="font-size:11px;color:var(--text-3);margin-top:2px">Flight cost is included in package profit; vendor payment is not tracked here.</div>
-            </div>
-            <div style="display:flex;gap:16px;flex-wrap:wrap">
-              <div style="text-align:center">
-                <div style="font-size:9.5px;color:var(--text-3);font-weight:800;text-transform:uppercase">Net (Vendor)</div>
-                <div style="font-size:14px;font-weight:900;color:var(--blue)">${fmt(p.vendorFlightCost || 0)}</div>
-              </div>
-              <div style="text-align:center">
-                <div style="font-size:9.5px;color:var(--text-3);font-weight:800;text-transform:uppercase">Sell</div>
-                <div style="font-size:14px;font-weight:900;color:var(--primary)">${fmt(p.flightCost || 0)}</div>
-              </div>
-              <div style="text-align:center">
-                <div style="font-size:9.5px;color:var(--green);font-weight:800;text-transform:uppercase">Profit</div>
-                <div style="font-size:16px;font-weight:900;color:${(p.flightProfit || 0) >= 0 ? 'var(--green)' : 'var(--red)'}">
-                  ${(p.flightProfit || 0) >= 0 ? '+' : ''}${fmt(p.flightProfit || 0)}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ` : ''}
 
       <div style="margin-top:14px;padding:14px;background:linear-gradient(135deg,var(--primary-bg),var(--card));border:2px solid var(--primary-light);border-radius:12px">
         <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:1.2px;color:var(--primary);margin-bottom:10px;display:flex;align-items:center;gap:6px">
@@ -639,6 +623,7 @@ async function viewPackage(id) {
         </div>
 
         ${staySectionsHtml}
+        ${installmentScheduleHtml}
         ${(p.ziyarahTransport && p.ziyarahTransport.length) ? sec('★ Ziyarah Transport', p.ziyarahTransport, t => simpleRow('🚐', t.name || 'Ziyarah', CAR_SEATERS[t.car]?.label || t.car, (Number(t.sellPrice ?? t.price) || 0) * (t.cars || 1))) : ''}
         ${sec('Flights', p.flights || [], flightRow)}
         ${sec('▣ Transports', p.transports || [], transportRow)}

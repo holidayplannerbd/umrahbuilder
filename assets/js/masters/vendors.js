@@ -16,6 +16,7 @@ function searchVendors(q) {
 function getVendorTypeConfig(type) {
   const configs = {
     hotel: { title: '🕌 Hotel Rates (Vendor Actual Cost)', addLabel: '➕ Add Hotel', itemLabel: 'Hotel', icon: '🏨' },
+    flight: { title: '✈ Flight Vendor', addLabel: null, itemLabel: 'Flight', icon: '✈️' },
     transport: { title: '▣ Transport Routes (Vendor Cost)', addLabel: '➕ Add Route', itemLabel: 'Route', icon: '🚐' },
     visa: { title: '▤ Visa Rates (Vendor Actual Cost)', addLabel: '➕ Add Visa', itemLabel: 'Visa', icon: '▤' },
     ziyarah: { title: '★ Ziyarah Car Rates (Vendor Cost)', addLabel: '➕ Add Ziyarah', itemLabel: 'Ziyarah', icon: '★' },
@@ -42,7 +43,7 @@ function onVendorTypeChange() {
     }
   }
   if ($('vendorRatesSection')) {
-    $('vendorRatesSection').style.display = type === 'other' ? 'none' : 'block';
+    $('vendorRatesSection').style.display = type === 'other' || type === 'flight' ? 'none' : 'block';
   }
   renderVendorItems();
 }
@@ -422,6 +423,16 @@ function getPackageVendorItemCost(pkg, item, category, vendorId = item?.vendorId
   const paxInfant = Number(pkg.paxInfant || 0);
   const paxChargeable = paxAdult + paxChild;
 
+  if (category === 'flight') {
+    const adultCost = item.vendorCostExplicit
+      ? Number(item.costAdult || 0)
+      : Number(item.costAdult || item.netPrice || item.fareAdult || item.fare || 0);
+    return Math.max(0,
+      adultCost * paxAdult +
+      Number(item.vendorCostExplicit ? item.costChild || 0 : item.costChild || item.fareChild || 0) * paxChild +
+      Number(item.vendorCostExplicit ? item.costInfant || 0 : item.costInfant || item.fareInfant || 0) * paxInfant
+    );
+  }
   if (category === 'transport') {
     if (item.vendorTotal !== undefined && item.vendorTotal !== null) {
       return Math.max(0, Number(item.vendorTotal) || 0);
@@ -470,7 +481,7 @@ function isVendorItemPayment(payment, pkg, item, category, itemIndex) {
   if (allocationKey && !allocationKey.startsWith('item_')) return false;
   if (!payment.itemName) return false;
   if (payment.itemName !== getReadableItemName(item, category)) return false;
-  const itemsField = { transport: 'transports', visa: 'visas', service: 'services', ziyarah: 'ziyarahTransport' }[category];
+  const itemsField = { flight: 'flights', transport: 'transports', visa: 'visas', service: 'services', ziyarah: 'ziyarahTransport' }[category];
   const items = pkg[itemsField] || [];
   return items.findIndex(candidate => getReadableItemName(candidate, category) === payment.itemName) === itemIndex;
 }
@@ -534,6 +545,7 @@ function getPackageVendorItemLedger(pkg) {
   }));
 
   const categories = [
+    { key: 'flight', items: 'flights', cost: 'vendorFlightCost' },
     { key: 'transport', items: 'transports', cost: 'vendorTransportCost' },
     { key: 'visa', items: 'visas', cost: 'vendorVisaCost' },
     { key: 'service', items: 'services', cost: 'vendorServiceCost' },
@@ -547,7 +559,11 @@ function getPackageVendorItemLedger(pkg) {
 
     ensurePaymentItemIds(items, key);
     items.forEach((item, index) => {
-      if (item.vendorId) itemOwners.set(index, String(item.vendorId));
+      const masterFlight = key === 'flight' && item.flightId
+        ? STORE.flights.find(flight => String(flight.id) === String(item.flightId))
+        : null;
+      const ownerId = item.vendorId || masterFlight?.vendorId;
+      if (ownerId) itemOwners.set(index, String(ownerId));
     });
 
     STORE.vendors.forEach(vendor => {
@@ -652,7 +668,7 @@ function renderVendorsTable() {
     return;
   }
 
-  const typeIcons = { hotel: '🕌', transport: '▣', visa: '▤', ziyarah: '★', service: '▦', other: '📦' };
+  const typeIcons = { hotel: '🕌', flight: '✈️', transport: '▣', visa: '▤', ziyarah: '★', service: '▦', other: '📦' };
 
   el.innerHTML = list.map(v => {
     const t = getVendorTotals(v);
@@ -983,13 +999,19 @@ function refreshVendorPaymentPackageOptions(vendorId, selectedId = null) {
       categoryCost = rows.reduce((sum, row) => sum + Number(row.cost || 0), 0);
     } else {
       const config = {
+        flight: { items: 'flights', cost: 'vendorFlightCost' },
         transport: { items: 'transports', cost: 'vendorTransportCost' },
         visa: { items: 'visas', cost: 'vendorVisaCost' },
         service: { items: 'services', cost: 'vendorServiceCost' },
         ziyarah: { items: 'ziyarahTransport', cost: 'vendorZiyarahCost' }
       }[category];
       if (config) {
-        const assignedItems = (pkg[config.items] || []).filter(item => String(item.vendorId || '') === String(vendorId));
+        const assignedItems = (pkg[config.items] || []).filter(item => {
+          const masterFlight = category === 'flight' && item.flightId
+            ? STORE.flights.find(flight => String(flight.id) === String(item.flightId))
+            : null;
+          return String(item.vendorId || masterFlight?.vendorId || '') === String(vendorId);
+        });
         hasAssignedItem = assignedItems.length > 0;
         categoryCost = assignedItems.reduce((sum, item) => sum + getPackageVendorItemCost(pkg, item, category, vendorId), 0);
         if (!hasAssignedItem && (vendor?.payments || []).some(payment =>
@@ -1124,6 +1146,7 @@ async function savePayment() {
   const storeName = targetType === 'customer' ? STORES.customers : STORES.vendors;
 
   showLoading('Saving payment...');
+  let receiptWarning = '';
   try {
     const item = (targetType === 'customer' ? STORE.customers : STORE.vendors).find(x => x.id === targetId);
     if (!item) throw new Error('Not found');
@@ -1173,6 +1196,16 @@ async function savePayment() {
     await dbSave(storeName, item);
     if (targetType === 'customer') STORE.customers = await dbGetAll(STORES.customers);
     else STORE.vendors = await dbGetAll(STORES.vendors);
+    if (targetType === 'customer' && finalPackageId && typeof saveVacationPaymentReceipt === 'function') {
+      const pkg = (STORE.packages || []).find(candidate => String(candidate.id) === String(finalPackageId));
+      if (pkg?.packageKind === 'vacation') {
+        try {
+          await saveVacationPaymentReceipt(pkg, payment);
+        } catch (documentError) {
+          receiptWarning = `Payment saved, but its receipt could not be saved: ${documentError.message}`;
+        }
+      }
+    }
 
     hideLoading();
     closeModal('paymentModal');
@@ -1209,6 +1242,7 @@ async function savePayment() {
     if (targetType === 'vendor' && typeof renderReports === 'function') renderReports();
     
     toast('✅ Payment saved');
+    if (receiptWarning) toast(receiptWarning, 'error');
   } catch (e) {
     hideLoading();
     toast('Failed: ' + e.message, 'error');
@@ -1283,7 +1317,7 @@ function updateVendorPaymentSummary() {
     if (category === 'hotel') {
       paid = getVendorHotelPaid(pkg.id, vendorId, itemKey);
     } else {
-      const itemsField = { transport: 'transports', visa: 'visas', service: 'services', ziyarah: 'ziyarahTransport' }[category];
+      const itemsField = { flight: 'flights', transport: 'transports', visa: 'visas', service: 'services', ziyarah: 'ziyarahTransport' }[category];
       const items = pkg[itemsField] || [];
       const itemIndex = items.findIndex(item => `item:${item.paymentItemId}` === itemKey);
       if (itemIndex >= 0) {
@@ -1296,6 +1330,7 @@ function updateVendorPaymentSummary() {
       visa: 'vendorVisaCost',
       service: 'vendorServiceCost',
       hotel: 'vendorHotelCost',
+      flight: 'vendorFlightCost',
       ziyarah: 'vendorZiyarahCost'
     };
     if (category === 'hotel') {
@@ -1454,6 +1489,7 @@ function updateVendorItemAllocation(p, category) {
 
   let source = [];
   if (category === 'transport') source = p.transports || [];
+  else if (category === 'flight') source = p.flights || [];
   else if (category === 'visa') source = p.visas || [];
   else if (category === 'service') source = p.services || [];
   else if (category === 'ziyarah') source = p.ziyarahTransport || [];
@@ -1462,17 +1498,22 @@ function updateVendorItemAllocation(p, category) {
   let firstDueKey = '';
   let firstKey = '';
   source.forEach(item => {
-    if (String(item.vendorId || '') === String(vendorId) || !item.vendorId) {
+    const masterFlight = category === 'flight' && item.flightId
+      ? STORE.flights.find(flight => String(flight.id) === String(item.flightId))
+      : null;
+    const itemVendorId = item.vendorId || masterFlight?.vendorId || '';
+    if (String(itemVendorId) === String(vendorId) || !itemVendorId) {
       const displayName = getReadableItemName(item, category);
       const cost = getPackageVendorItemCost(p, item, category, vendorId);
       const itemIndex = source.indexOf(item);
       const paid = getVendorItemPaid(p, vendorId, category, item, itemIndex);
       const due = Math.max(0, cost - paid);
-      const unassignedLabel = item.vendorId ? '' : ' · Unassigned, assign on save';
+      const unassignedLabel = itemVendorId ? '' : ' · Unassigned, assign on save';
       const key = `item:${item.paymentItemId}`;
       if (!firstKey) firstKey = key;
       if (!firstDueKey && due > 0) firstDueKey = key;
-      allocSelect.innerHTML += `<option value="${escapeAttr(key)}" data-name="${esc(displayName)}" data-cost="${cost}">${category === 'transport' ? '🚐' : '📦'} ${esc(displayName)}${unassignedLabel} · Cost: ${fmt(cost)} · Paid: ${fmt(paid)} · Due: ${fmt(due)}</option>`;
+      const itemIcon = category === 'transport' ? '🚐' : category === 'flight' ? '✈️' : '📦';
+      allocSelect.innerHTML += `<option value="${escapeAttr(key)}" data-name="${esc(displayName)}" data-cost="${cost}">${itemIcon} ${esc(displayName)}${unassignedLabel} · Cost: ${fmt(cost)} · Paid: ${fmt(paid)} · Due: ${fmt(due)}</option>`;
     }
   });
   allocSelect.value = firstDueKey || firstKey || '';
@@ -1507,6 +1548,7 @@ async function saveVendorPayment() {
     : strVal('vpHotelKey');
   const pkg = STORE.packages.find(x => x.id === packageId);
   const packageItemsField = {
+    flight: 'flights',
     transport: 'transports',
     visa: 'visas',
     service: 'services',

@@ -9,6 +9,7 @@ function addFlightItem() {
   flightItems.push({
     id: ++fC,
     flightId: null,
+    vendorId: '',
     from: '',
     to: '',
     airline: '',
@@ -49,6 +50,7 @@ function onFlightItemChange(itemId, flightId) {
   if (!flightId) {
     Object.assign(f, {
       flightId: null, from: '', to: '', airline: '', tripType: 'round_trip',
+      vendorId: '',
       returnFrom: '', returnTo: '', returnAirline: '',
       fareAdult: 0, costAdult: 0,
       fareChild: 0, costChild: 0,
@@ -60,6 +62,7 @@ function onFlightItemChange(itemId, flightId) {
     if (!dbF) return;
     
     f.flightId = dbF.id;
+    f.vendorId = dbF.vendorId || '';
     f.from = dbF.from;
     f.to = dbF.to;
     f.airline = dbF.airline;

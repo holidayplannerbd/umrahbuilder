@@ -1009,6 +1009,7 @@ Cancellation within 24 hours: No refund</textarea></div>
       <div class="section">
         <div class="section-header"><div class="left"><div class="num">💰</div><h3>Total Fare (Per Person)</h3></div></div>
         <div class="section-body">
+          <div class="field" style="margin-bottom:14px"><label>Flight vendor</label><select id="fsVendorId"><option value="">-- Choose flight vendor --</option></select></div>
           <div class="grid-2">
             <div class="field">
               <label>Adult Selling Price (৳)</label>
@@ -1279,7 +1280,12 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="room-rate-card"><div class="rr-head">Double</div><input id="vhDouble" type="number" min="0"></div>
         <div class="room-rate-card"><div class="rr-head">Single</div><input id="vhSingle" type="number" min="0"></div>
       </div>
-      <p class="cell-sub" style="margin-top:10px">Rates are maintained manually and used as package cost suggestions. Enter amounts in BDT.</p>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px">
+        <div><b>Seasonal rates</b><div class="cell-sub">Date-range vendor rates override the base room rate. Overlapping ranges are not allowed.</div></div>
+        <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationHotelSeason()">➕ Add season</button>
+      </div>
+      <div id="vacationHotelSeasons"></div>
+      <p class="cell-sub" style="margin-top:10px">Base rates are used when no seasonal rate covers the hotel's check-in date. Enter amounts in BDT.</p>
     </div>
     <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationHotelModal')">Cancel</button><button class="btn btn-primary" onclick="saveVacationHotel()">💾 Save Hotel</button></div></div>
   </div>
@@ -1288,9 +1294,9 @@ Cancellation within 24 hours: No refund</textarea></div>
 <!-- ============ AUTO PACKAGE MODAL ============ -->
 <div class="modal-bg" id="vacationPackageModal">
   <div class="modal wide">
-    <div class="modal-head"><div><span class="auto-package-kicker">SINGLE-CITY PACKAGE BUILDER</span><h2 id="vacationPackageHeading">🏖️ Create Vacation Package</h2></div><button class="close-btn" onclick="closeModal('vacationPackageModal')">✕</button></div>
+    <div class="modal-head"><div><span class="auto-package-kicker">MULTI-CITY PACKAGE BUILDER</span><h2 id="vacationPackageHeading">🏖️ Create Vacation Package</h2></div><button class="close-btn" onclick="closeModal('vacationPackageModal')">✕</button></div>
     <div class="modal-body">
-      <p class="auto-package-intro">একটি destination/city বেছে hotel room rate, guest, date, optional add-ons ও quotation terms দিয়ে package বানান। Hotel vendor cost = rate × room × night; add-on cost per person বা group অনুযায়ী যোগ হয়। Vendor assign করলে payable vendor ledger-এ যাবে। Customer collection package-এর payment ledger থেকে আসে; “Save &amp; Record Collection” actual payment entry খুলবে। Live hotel availability নিশ্চিত করে নেবেন।</p>
+      <p class="auto-package-intro">একাধিক city stop, প্রতিটি hotel-এর আলাদা date/room/rate, flight, add-ons, installment schedule ও quotation terms দিয়ে package বানান। Vendor cost payable ledger-এ যাবে; collection payment ledger-এ থাকবে। Hotel overlap warning শুধু advisory—চূড়ান্ত availability vendor-এর সঙ্গে নিশ্চিত করুন।</p>
       <input id="vacationPackageEditId" type="hidden">
       <div class="section">
         <div class="section-header"><div class="left"><div class="num">1</div><h3>Trip & Customer</h3></div></div>
@@ -1299,10 +1305,6 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Package Title</label><input id="vacationPackageName" type="text"></div>
             <div class="field"><label>Status</label><select id="vacationStatus"><option>Draft</option><option>Quoted</option><option>Confirmed</option><option>Paid</option><option>Cancelled</option></select></div>
             <div class="field"><label>Quotation valid until</label><input id="vacationValidUntil" type="date"></div>
-            <div class="field"><label>Country <span class="req">*</span></label><input id="vacationCountry" list="vacationCountryOptions" oninput="refreshVacationPackageOptions()" autocomplete="country-name"><datalist id="vacationCountryOptions"></datalist></div>
-            <div class="field"><label>City <span class="req">*</span></label><input id="vacationCity" list="vacationCityOptions" oninput="refreshVacationPackageOptions()"><datalist id="vacationCityOptions"></datalist></div>
-            <div class="field"><label>Check-in <span class="req">*</span></label><input id="vacationCheckIn" type="date" oninput="updateVacationEstimate()"></div>
-            <div class="field"><label>Check-out <span class="req">*</span></label><input id="vacationCheckOut" type="date" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Customer <span class="req">*</span></label><input id="vacationCustomerName" list="vacationCustomerOptions" autocomplete="name"><datalist id="vacationCustomerOptions"></datalist></div>
             <div class="field"><label>Phone</label><input id="vacationCustomerPhone" type="tel" autocomplete="tel"></div>
             <div class="field"><label>Email</label><input id="vacationCustomerEmail" type="email" autocomplete="email"></div>
@@ -1317,21 +1319,26 @@ Cancellation within 24 hours: No refund</textarea></div>
         </div>
       </div>
       <div class="section">
-        <div class="section-header"><div class="left"><div class="num">2</div><h3>Hotel & Price</h3></div></div>
+        <div class="section-header"><div class="left"><div class="num">2</div><h3>City Stops & Hotels</h3><span class="count" id="vacationStopCount">0</span></div><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationStop()">➕ Add city stop</button></div>
         <div class="section-body">
-          <div class="grid-3">
-            <div class="field"><label>Hotel suggestion <span class="req">*</span></label><select id="vacationHotelId" onchange="onVacationHotelChange()"><option value="">Choose a country and city first</option></select></div>
-            <div class="field"><label>Hotel vendor <span class="req">*</span></label><select id="vacationHotelVendorId"><option value="">-- Choose hotel vendor --</option></select></div>
-            <div class="field"><label>Room type</label><select id="vacationRoomType" onchange="onVacationRoomTypeChange()"><option value="single">Single</option><option value="double" selected>Double</option><option value="triple">Triple</option><option value="quad">Quad</option></select></div>
-            <div class="field"><label>Number of rooms</label><input id="vacationRoomCount" type="number" min="1" value="1" oninput="updateVacationEstimate()"></div>
-            <div class="field"><label>Vendor cost / room / night (৳)</label><input id="vacationVendorRate" type="number" min="0" oninput="updateVacationEstimate()"></div>
-            <div class="field"><label>Customer sell / room / night (৳)</label><input id="vacationSellRate" type="number" min="0" oninput="updateVacationEstimate()"></div>
+          <div id="vacationStops"></div>
+          <datalist id="vacationCountryOptions"></datalist>
+          <datalist id="vacationCityOptions"></datalist>
+          <div id="vacationHotelHint" class="auto-package-intro" role="status"></div>
+          <div class="section" style="margin-top:18px">
+            <div class="section-header"><div class="left"><div class="num">✈</div><h3>Flight vendor costing</h3><span class="count" id="vacationFlightCount">0</span></div><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationFlight()">➕ Add flight</button></div>
+            <div class="section-body"><div id="vacationFlights"></div></div>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px">
             <div><b>Optional add-ons</b><div class="cell-sub">Add tours, transfers, meals, guides or other services. Vendor cost and sell price can be per person or per group.</div></div>
             <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationAddon()">➕ Add item</button>
           </div>
           <div id="vacationAddons"></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px">
+            <div><b>Installments</b><div class="cell-sub">Add due dates and amounts. In-app reminders appear 7 days before and while overdue.</div></div>
+            <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationInstallment()">➕ Add installment</button>
+          </div>
+          <div id="vacationInstallments"></div>
           <div class="grid-3" style="margin-top:14px">
             <div class="field"><label>VAT (%)</label><input id="vacationVatPercent" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Service fee (৳)</label><input id="vacationServiceFee" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
@@ -1345,13 +1352,12 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Payment terms (one per line)</label><textarea id="vacationPaymentTerms" rows="3" placeholder="Advance required to confirm booking"></textarea></div>
             <div class="field"><label>Cancellation policy</label><textarea id="vacationCancellationPolicy" rows="3"></textarea></div>
           </div>
-          <div id="vacationHotelHint" class="auto-package-intro" role="status"></div>
           <div class="auto-profit-total" style="margin-top:14px"><span>Estimated customer total</span><b id="vacationPackageEstimate">৳ 0</b><small id="vacationPackageEstimateMeta">Select dates and hotel to calculate.</small><small>Vendor cost: <b id="vacationVendorTotal">৳0</b> · Estimated profit: <b id="vacationProfit">৳0</b></small><small>Collected: <b id="vacationPaid">৳0</b> · Customer due: <b id="vacationDue">৳0</b></small></div>
         </div>
       </div>
       <div id="vacationPackageError" class="auto-package-error" role="alert"></div>
     </div>
-    <div class="modal-foot"><div class="auto-package-footnote">Verify availability and vendor rates before confirming. Record each real collection through the payment ledger.</div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationPackageModal')">Cancel</button><button class="btn btn-secondary" onclick="saveVacationPackage(true)">💰 Save &amp; Record Collection</button><button class="btn btn-primary" onclick="saveVacationPackage()">💾 Save Vacation Package</button></div></div>
+    <div class="modal-foot"><div class="auto-package-footnote">Availability warnings are advisory. Record actual collections through the payment ledger.</div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationPackageModal')">Cancel</button><button class="btn btn-secondary" onclick="saveVacationPackage(true)">💰 Save &amp; Record Collection</button><button class="btn btn-primary" onclick="saveVacationPackage()">💾 Save Vacation Package</button></div></div>
   </div>
 </div>
 
@@ -1725,7 +1731,7 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="section-body">
           <div class="grid-2">
             <div class="field"><label>Vendor Name <span class="req">*</span></label><input type="text" id="vendName"><div class="err-msg">Required</div></div>
-            <div class="field"><label>Vendor Type</label><select id="vendType" onchange="onVendorTypeChange()"><option value="hotel">🕌 Hotel</option><option value="transport">▣ Transport</option><option value="visa">▤ Visa</option><option value="ziyarah">★ Ziyarah</option><option value="service">▦ Service</option><option value="other">📦 Other</option></select></div>
+            <div class="field"><label>Vendor Type</label><select id="vendType" onchange="onVendorTypeChange()"><option value="hotel">🕌 Hotel</option><option value="flight">✈ Flight</option><option value="transport">▣ Transport</option><option value="visa">▤ Visa</option><option value="ziyarah">★ Ziyarah</option><option value="service">▦ Service</option><option value="other">📦 Other</option></select></div>
             <div class="field"><label>Contact Person</label><input type="text" id="vendContact"></div>
             <div class="field"><label>Phone</label><input type="text" id="vendPhone"></div>
             <div class="field"><label>Email</label><input type="email" id="vendEmail"></div>

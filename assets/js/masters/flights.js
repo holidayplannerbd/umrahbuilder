@@ -12,6 +12,12 @@ function toggleFlightForms() {
 }
 
 function openFlightSetup(editId = null) {
+  const vendorSelect = $('fsVendorId');
+  if (vendorSelect) {
+    vendorSelect.innerHTML = '<option value="">-- Choose flight vendor --</option>' +
+      (STORE.vendors || []).filter(vendor => vendor.type === 'flight' || vendor.type === 'other')
+        .map(vendor => `<option value="${escapeAttr(vendor.id)}">${esc(vendor.name)}</option>`).join('');
+  }
   if (editId) {
     const f = STORE.flights.find(x => x.id === editId);
     if (f) {
@@ -33,6 +39,7 @@ function openFlightSetup(editId = null) {
       $('fsCostChild').value = f.costChild || '';
       $('fsFareInfant').value = f.fareInfant || '';
       $('fsCostInfant').value = f.costInfant || '';
+      if (vendorSelect) vendorSelect.value = f.vendorId || '';
     }
   } else {
     $('flightModalTitle').textContent = '✈ Add Flight';
@@ -40,6 +47,7 @@ function openFlightSetup(editId = null) {
     $('fsTripType').value = 'round_trip';
     
     ['fsFrom','fsTo','fsAirline','fsReturnFrom','fsReturnTo','fsReturnAirline','fsFareAdult','fsCostAdult','fsFareChild','fsCostChild','fsFareInfant','fsCostInfant'].forEach(id => setVal(id, ''));
+    if (vendorSelect) vendorSelect.value = '';
   }
   toggleFlightForms();
   clearAllErrors();
@@ -52,10 +60,16 @@ async function saveFlightSetup() {
   const to = $('fsTo').value.trim();
   const editId = $('fsEditId').value;
   const tripType = $('fsTripType')?.value || 'round_trip';
+  const vendorId = $('fsVendorId')?.value || '';
 
   let err = false;
   if (!from) { setError('fsFrom', 'From required'); err = true; }
   if (!to) { setError('fsTo', 'To required'); err = true; }
+  const vendorCost = ['fsCostAdult', 'fsCostChild', 'fsCostInfant'].some(id => Number($(id)?.value) > 0);
+  if (vendorCost && !vendorId) {
+    toast('Assign a Flight vendor when entering vendor costs.', 'error');
+    err = true;
+  }
   if (err) { toast('Fill required fields', 'error'); return; }
 
   showLoading('Saving...');
@@ -64,6 +78,7 @@ async function saveFlightSetup() {
       id: editId ? parseInt(editId) : Date.now(),
       tripType,
       from, to,
+      vendorId,
       airline: $('fsAirline').value.trim(),
       returnFrom: $('fsReturnFrom').value.trim(),
       returnTo: $('fsReturnTo').value.trim(),
@@ -124,7 +139,7 @@ function renderFlightsTable() {
   }
 
   el.innerHTML = `<div class="table-wrap"><table>
-    <thead><tr><th>Route</th><th>Type</th><th>Airline</th><th>Adult Sell</th><th>Child Sell</th><th>Infant Sell</th><th></th></tr></thead>
+    <thead><tr><th>Route</th><th>Type</th><th>Airline</th><th>Vendor</th><th>Adult Sell</th><th>Child Sell</th><th>Infant Sell</th><th></th></tr></thead>
     <tbody>${list.map(f => {
       const routeLabel = f.tripType === 'round_trip' 
         ? `${esc(f.from)} → ${esc(f.to)} ⇄ ${esc(f.returnFrom || f.to)} → ${esc(f.returnTo || f.from)}`
@@ -134,6 +149,7 @@ function renderFlightsTable() {
         <td><div class="cell-main">${routeLabel}</div></td>
         <td><span class="pill ${f.tripType === 'round_trip' ? 'confirmed' : 'quoted'}">${f.tripType === 'round_trip' ? 'Round' : 'One Way'}</span></td>
         <td>${esc(f.airline) || '—'}</td>
+        <td>${esc((STORE.vendors || []).find(vendor => String(vendor.id) === String(f.vendorId || ''))?.name || '—')}</td>
         <td><strong>${fmt(f.fareAdult)}</strong></td>
         <td>${fmt(f.fareChild)}</td>
         <td>${fmt(f.fareInfant)}</td>

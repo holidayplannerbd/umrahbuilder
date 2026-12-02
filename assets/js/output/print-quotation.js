@@ -262,6 +262,7 @@ async function printQuotation(id) {
 
   const buildHotelRows = (hotels, city) => {
     return hotels.map(h => {
+      const stayCity = p.packageKind === 'vacation' ? (h.city || city) : city;
       const imgKey = h.id || h.name;
       const imgData = hotelImages[imgKey];
       const imgCell = imgData
@@ -273,8 +274,9 @@ async function printQuotation(id) {
         return `<tr><td style="padding:10px;border-bottom:1px solid #f4f4f5;vertical-align:middle">
           <div style="display:flex;align-items:center;gap:12px">${imgCell}
             <div>
-              <strong style="font-size:10px;color:#71717a;text-transform:uppercase;letter-spacing:.5px">${esc(city)}</strong>
+              <strong style="font-size:10px;color:#71717a;text-transform:uppercase;letter-spacing:.5px">${esc(stayCity)}</strong>
               <div style="font-size:13px;font-weight:800;color:#18181b;margin-top:2px">${esc(h.name) || '—'}</div>
+              ${p.packageKind === 'vacation' ? `<div style="font-size:10px;color:#71717a;margin-top:2px">${esc(h.checkIn || '—')} – ${esc(h.checkOut || '—')}</div>` : ''}
               ${h.distance ? `<div style="font-size:10px;color:#a1a1aa;margin-top:2px">📍 ${esc(h.distance)}</div>` : ''}
             </div>
           </div>
@@ -301,8 +303,9 @@ async function printQuotation(id) {
           <td style="padding:10px;border-bottom:1px solid #f4f4f5;vertical-align:middle">
             ${idx === 0 ? `<div style="display:flex;align-items:center;gap:12px">${imgCell}
               <div>
-                <strong style="font-size:10px;color:#71717a;text-transform:uppercase;letter-spacing:.5px">${esc(city)}</strong>
+                <strong style="font-size:10px;color:#71717a;text-transform:uppercase;letter-spacing:.5px">${esc(stayCity)}</strong>
                 <div style="font-size:13px;font-weight:800;color:#18181b;margin-top:2px">${esc(h.name) || '—'}</div>
+                ${p.packageKind === 'vacation' ? `<div style="font-size:10px;color:#71717a;margin-top:2px">${esc(h.checkIn || '—')} – ${esc(h.checkOut || '—')}</div>` : ''}
                 ${h.distance ? `<div style="font-size:10px;color:#a1a1aa;margin-top:2px">📍 ${esc(h.distance)}</div>` : ''}
               </div>
             </div>` : ''}
@@ -317,7 +320,7 @@ async function printQuotation(id) {
   };
 
   if (p.packageKind === 'vacation') {
-    hotelRowsHTML += buildHotelRows(makkahHotels, p.destinationCity || makkahHotels[0]?.city || 'Vacation');
+    hotelRowsHTML += buildHotelRows(makkahHotels, 'Vacation');
   } else {
     hotelStayOrder.forEach(city => {
       hotelRowsHTML += city === 'madinah'
@@ -454,6 +457,14 @@ async function printQuotation(id) {
       </ul>
     </div>` : '';
 
+  const paymentScheduleHtml = (p.installments || []).length ? `
+    <div class="pdf-breakable" style="margin-top:14px;padding:14px;background:#f0fdf4;border:1px solid #86efac;border-radius:10px">
+      <div style="font-size:12px;font-weight:900;color:#166534;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid #22c55e;text-transform:uppercase;letter-spacing:1px">📅 Installment Schedule</div>
+      <table style="width:100%;border-collapse:collapse;font-size:11px"><thead><tr style="background:#dcfce7"><th style="padding:7px;text-align:left">Installment</th><th style="padding:7px;text-align:left">Due date</th><th style="padding:7px;text-align:right">Amount</th></tr></thead><tbody>
+        ${(p.installments || []).map(item => `<tr><td style="padding:7px;border-top:1px solid #bbf7d0">${esc(item.label || 'Installment')}</td><td style="padding:7px;border-top:1px solid #bbf7d0">${esc(item.dueDate || '—')}</td><td style="padding:7px;text-align:right;border-top:1px solid #bbf7d0">${fmt(item.amount || 0)}</td></tr>`).join('')}
+      </tbody></table>
+    </div>` : '';
+
   const cancellationPolicyHtml = cancellationPolicyItems.length ? `
     <div class="pdf-breakable" style="margin-top:14px;padding:14px;background:#fef2f2;border:1px solid #fca5a5;border-radius:10px">
       <div style="font-size:12px;font-weight:900;color:#991b1b;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid #dc2626;text-transform:uppercase;letter-spacing:1px">❌ Cancellation Policy</div>
@@ -537,8 +548,9 @@ async function printQuotation(id) {
             ${includesExcludesHtml}
             ${importantNotesHtml}
 
-            ${(paymentTermsHtml || cancellationPolicyHtml) ? `<div style="font-size:12px;font-weight:900;color:#18181b;margin:20px 0 12px;padding-bottom:6px;border-bottom:2px solid #18181b;text-transform:uppercase;letter-spacing:1px">📋 Terms and Policies</div>` : ''}
+            ${(paymentTermsHtml || paymentScheduleHtml || cancellationPolicyHtml) ? `<div style="font-size:12px;font-weight:900;color:#18181b;margin:20px 0 12px;padding-bottom:6px;border-bottom:2px solid #18181b;text-transform:uppercase;letter-spacing:1px">📋 Terms and Policies</div>` : ''}
             ${paymentTermsHtml}
+            ${paymentScheduleHtml}
             ${cancellationPolicyHtml}
 
             <div style="background:#fafafa;padding:16px;border-radius:12px;border:2px solid #fed7aa;margin-top:18px">

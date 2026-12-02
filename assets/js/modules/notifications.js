@@ -38,6 +38,7 @@ const NOTIF_DEFAULT_TARGETS = {
   'customer_add':     ['admin', 'accountant'],
   'customer_edit':    ['admin'],
   'payment_received': ['admin', 'accountant'],
+  'installment_due': ['admin', 'accountant'],
   'vendor_paid':      ['admin', 'accountant'],
   'refund_given':     ['admin', 'accountant'],
   'document_upload':  ['admin', 'accountant'],
@@ -197,6 +198,8 @@ async function addNotification(data) {
 
   const current = await dbGetSetting('notifications');
   const allNotifs = Array.isArray(current) ? current : (current?.value || []);
+  if (data.dedupeKey && allNotifs.some(item => item.dedupeKey === data.dedupeKey)) return;
+  if (data.dedupeKey) notif.dedupeKey = data.dedupeKey;
 
   allNotifs.unshift(notif);
   await dbSaveSetting('notifications', allNotifs.slice(0, 300));
@@ -570,6 +573,40 @@ async function checkDateBasedReminders() {
       link: 'accounts',
       targetRoles: ['admin', 'accountant']
     });
+  }
+
+  if (typeof getVacationInstallmentBalances === 'function') {
+    const sevenDays = new Date(`${todayStr}T00:00:00`);
+    sevenDays.setDate(sevenDays.getDate() + 7);
+    const sevenDaysStr = `${sevenDays.getFullYear()}-${String(sevenDays.getMonth() + 1).padStart(2, '0')}-${String(sevenDays.getDate()).padStart(2, '0')}`;
+    const reminders = [];
+    (STORE.packages || []).forEach(pkg => {
+      if (pkg.packageKind !== 'vacation' || !['Confirmed', 'Paid'].includes(pkg.status)) return;
+      getVacationInstallmentBalances(pkg).forEach(item => {
+        if (item.remaining <= 0 || !item.dueDate) return;
+        if (item.dueDate === sevenDaysStr || item.dueDate < todayStr) {
+          reminders.push({ pkg, item, overdue: item.dueDate < todayStr });
+        }
+      });
+    });
+    if (reminders.length) {
+      const overdue = reminders.filter(item => item.overdue);
+      const dueSoon = reminders.filter(item => !item.overdue);
+      const overdueAmount = overdue.reduce((sum, item) => sum + item.item.remaining, 0);
+      const dueSoonAmount = dueSoon.reduce((sum, item) => sum + item.item.remaining, 0);
+      const parts = [];
+      if (overdue.length) parts.push(`<b>${overdue.length}</b> overdue (৳${overdueAmount.toLocaleString()})`);
+      if (dueSoon.length) parts.push(`<b>${dueSoon.length}</b> due in 7 days (৳${dueSoonAmount.toLocaleString()})`);
+      await addNotification({
+        type: 'installment_due',
+        icon: overdue.length ? '⚠️' : '📅',
+        message: `Vacation installments: ${parts.join(' · ')}`,
+        link: 'packages',
+        targetRoles: ['admin', 'accountant'],
+        priority: overdue.length ? 'high' : 'normal',
+        dedupeKey: `installment_due_${todayStr}`
+      });
+    }
   }
 
   await dbSaveSetting(reminderKey, true);
