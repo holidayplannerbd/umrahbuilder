@@ -1763,6 +1763,13 @@ Cancellation within 24 hours: No refund</textarea></div>
         </div>
         <div class="tk-big-progress-info"><div class="tk-big-progress-pct" id="tkBigProgressPct">0%</div><div class="tk-big-progress-label">Overall Progress</div></div>
       </div>
+      <div class="tk-detail-timer">
+        <div class="tk-timer-display-lg" id="tkDetailTimer">00:00:00</div>
+        <div id="tkDetailTimerStatus" style="font-size:12px;color:var(--text-3);text-align:center;margin-bottom:12px">Only the assigned user can start the timer</div>
+        <div class="tk-timer-actions">
+          <button type="button" class="tk-timer-btn start" id="tkDetailTimerToggleBtn" onclick="detailToggleTimer()" style="display:none">▶️ Start Timer</button>
+        </div>
+      </div>
       <div class="tk-section-title">📊 Step-by-Step Progress</div>
       <div class="tk-detail-steps" id="tkDetailSteps"></div>
       <div class="tk-info-grid">

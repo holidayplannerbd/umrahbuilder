@@ -34,6 +34,13 @@ service cloud.firestore {
       return isAdmin() || isAccountant();
     }
 
+    function isTaskCreator(task) {
+      return hasProfile()
+        && (task.createdBy == request.auth.uid
+          || (request.auth.token.email != null
+            && task.createdBy == request.auth.token.email));
+    }
+
     function assignedToCurrentUser(task) {
       return hasProfile()
         && (
@@ -45,6 +52,74 @@ service cloud.firestore {
             && (request.auth.uid in task.assignedTo
               || (request.auth.token.email != null
                 && request.auth.token.email in task.assignedTo)))
+        );
+    }
+
+    function taskCreatorMetadataUpdate() {
+      return isAdmin()
+        && request.resource.data.createdBy == resource.data.createdBy
+        && !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny([
+            'done',
+            'status',
+            'stepsCompleted',
+            'completedAt',
+            'completedBy',
+            'timerRunning',
+            'timerStartTime',
+            'timerStopped',
+            'totalTime'
+          ])
+        && (
+          !request.resource.data.diff(resource.data).affectedKeys()
+            .hasAny(['assignedTo', 'steps'])
+          || (!resource.data.get('timerRunning', false)
+            && !resource.data.get('done', false)
+            && resource.data.get('totalTime', 0) == 0
+            && resource.data.get('stepsCompleted', 0) == 0)
+        );
+    }
+
+    function assignedTaskProgressUpdate() {
+      return hasProfile()
+        && (isAdmin() || isAccountant())
+        && assignedToCurrentUser(resource.data)
+        && !isTaskCreator(resource.data)
+        && !resource.data.get('done', false)
+        && request.resource.data.assignedTo == resource.data.assignedTo
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly([
+            'done',
+            'status',
+            'stepsCompleted',
+            'completedAt',
+            'completedBy',
+            'timerRunning',
+            'timerStartTime',
+            'timerStopped',
+            'totalTime',
+            'updatedAt'
+          ])
+        && request.resource.data.get('totalTime', 0)
+          >= resource.data.get('totalTime', 0)
+        && (
+          !request.resource.data.get('timerRunning', false)
+          || (request.resource.data.get('timerStartTime', null) is number
+            && !request.resource.data.get('timerStopped', false)
+            && !request.resource.data.get('done', false))
+        )
+        && (
+          !resource.data.get('timerRunning', false)
+          || request.resource.data.get('timerRunning', false)
+          || request.resource.data.get('done', false)
+        )
+        && (
+          !request.resource.data.get('done', false)
+          || (!request.resource.data.get('timerRunning', false)
+            && request.resource.data.get('timerStartTime', null) == null
+            && request.resource.data.get('timerStopped', false)
+            && request.resource.data.completedBy == request.auth.uid)
         );
     }
 
@@ -144,30 +219,7 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isAccountant() && assignedToCurrentUser(resource.data));
       allow create: if isAdmin();
-      allow update: if isAdmin()
-        || (isAccountant()
-          && assignedToCurrentUser(resource.data)
-          && request.resource.data.assignedTo == resource.data.assignedTo
-          && request.resource.data.createdBy == resource.data.createdBy
-          && request.resource.data.diff(resource.data).affectedKeys()
-            .hasOnly([
-              'done',
-              'status',
-              'stepsCompleted',
-              'completedAt',
-              'completedBy',
-              'timerRunning',
-              'timerStartTime',
-              'timerStopped',
-              'totalTime',
-              'updatedAt'
-            ])
-          && (
-            !request.resource.data.diff(resource.data).affectedKeys()
-              .hasAny(['completedBy'])
-            || (request.resource.data.completedBy == request.auth.uid
-              && request.resource.data.done == true)
-          ));
+      allow update: if taskCreatorMetadataUpdate() || assignedTaskProgressUpdate();
       allow delete: if isAdmin();
     }
 

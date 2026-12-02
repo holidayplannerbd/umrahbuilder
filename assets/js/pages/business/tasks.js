@@ -1,5 +1,5 @@
 /* ============================================================
-   UMRAH BUILDER — PAGES / BUSINESS / TASKS (v26 — Creator Edit Lock)
+   UMRAH BUILDER — PAGES / BUSINESS / TASKS (v27 — Assignee-Owned Timer)
    ============================================================ */
 
 const tasksState = {
@@ -66,7 +66,7 @@ function getTaskRoles(task) {
     });
   }
 
-  return { isCreator, isAssignee };
+  return { isCreator, isAssignee: isAssignee && !isCreator };
 }
 
 /* ==================== RENDER TASKS PAGE ==================== */
@@ -455,34 +455,37 @@ function formatTaskTime(sec) {
 async function toggleTaskTimer(taskId) {
   const task = tasksState.tasks.find(x => x.id === taskId);
   if (!task) return;
+  if (!getTaskRoles(task).isAssignee) {
+    toast('শুধু assigned user timer শুরু করতে পারবেন।', 'error');
+    return;
+  }
   if (task.done) {
     toast('🔒 Completed task timer is locked', 'warning');
     return;
   }
 
   const timer = tasksState.activeTimers[taskId] || { elapsed: Number(task.totalTime || 0), running: false };
+  if (timer.running || task.timerRunning) {
+    toast('Timer শুধু task Done করলে থামবে।', 'warning');
+    return;
+  }
+  const previousTask = { ...task };
+  const previousTimer = { ...timer };
   const now = Date.now();
 
-  if (timer.running) {
-    const elapsed = timer.elapsed + Math.floor((now - timer.startTime) / 1000);
-    task.totalTime = elapsed;
-    task.timerRunning = false;
-    task.timerStartTime = null;
-    task.updatedAt = now;
-    tasksState.activeTimers[taskId] = { startTime: null, running: false, elapsed: elapsed };
-    toast('⏸️ Timer paused', 'info');
-  } else {
-    task.timerRunning = true;
-    task.timerStartTime = now;
-    task.timerStopped = false; 
-    task.updatedAt = now;
-    tasksState.activeTimers[taskId] = { startTime: now, running: true, elapsed: timer.elapsed };
-    toast('▶️ Timer started', 'success');
-  }
+  task.timerRunning = true;
+  task.timerStartTime = now;
+  task.timerStopped = false;
+  task.status = 'progress';
+  task.updatedAt = now;
+  tasksState.activeTimers[taskId] = { startTime: now, running: true, elapsed: timer.elapsed };
+  toast('▶️ Timer started', 'success');
 
   try {
     await dbSave('tasks', task);
   } catch (e) {
+    Object.assign(task, previousTask);
+    tasksState.activeTimers[taskId] = previousTimer;
     toast('Task progress save failed: ' + e.message, 'error');
     return;
   }
@@ -490,31 +493,8 @@ async function toggleTaskTimer(taskId) {
 }
 
 async function stopTaskTimer(taskId) {
-  const task = tasksState.tasks.find(x => x.id === taskId);
-  if (!task) return;
-  if (task.done) {
-    toast('🔒 Completed task timer is locked', 'warning');
-    return;
-  }
-
-  const timer = tasksState.activeTimers[taskId] || { elapsed: Number(task.totalTime || 0) };
-  let elapsed = timer.elapsed;
-
-  if (timer.running && timer.startTime) {
-    elapsed += Math.floor((Date.now() - timer.startTime) / 1000);
-  }
-
-  task.totalTime = elapsed;
-  task.timerRunning = false;
-  task.timerStartTime = null;
-  task.timerStopped = true; 
-  task.updatedAt = Date.now();
-  
-  tasksState.activeTimers[taskId] = { startTime: null, running: false, elapsed: elapsed };
-  toast(`⏹️ Timer stopped · Total: ${formatTaskTime(elapsed)}`, 'success');
-
-  try { await dbSave('tasks', task); } catch (e) {}
-  refreshTaskTimersUI();
+  if (!tasksState.tasks.some(task => task.id === taskId)) return;
+  toast('Timer task Done করলে স্বয়ংক্রিয়ভাবে থামবে।', 'warning');
 }
 
 function updateAllTaskTimers() {
@@ -605,7 +585,6 @@ async function openTaskDetail(taskId) {
 
   const progressPct = task.done ? 100 : getTaskProgressPct(task);
   const roles = getTaskRoles(task);
-  const canManage = roles.isCreator || roles.isAssignee;
   const canDelete = roles.isCreator; 
 
   renderBigProgress(progressPct);
@@ -620,7 +599,7 @@ async function openTaskDetail(taskId) {
   // ⭐ লজিক ফিক্স: Edit এবং Delete শুধুমাত্র ক্রিয়েটর দেখতে পাবে
   if (btnEdit) btnEdit.style.display = roles.isCreator ? 'inline-flex' : 'none';
   if (btnDelete) btnDelete.style.display = canDelete ? 'inline-flex' : 'none'; 
-  if (btnDone) btnDone.style.display = (canManage && !task.done) ? 'inline-flex' : 'none';
+  if (btnDone) btnDone.style.display = (roles.isAssignee && !task.done) ? 'inline-flex' : 'none';
 
   document.getElementById('tkDetailBg').classList.add('act');
 }
@@ -645,8 +624,7 @@ function renderDetailSteps(task, progressPct) {
   const steps = buildStepsForTask(task, progressPct);
   const roles = getTaskRoles(task);
   
-  // ⭐ লজিক: Done এর আগে Assignee ক্লিক করতে পারবে, Done এর পরে শুধু Creator
-  const canClick = !task.done ? roles.isAssignee : roles.isCreator;
+  const canClick = !task.done && roles.isAssignee;
 
   el.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
@@ -687,13 +665,14 @@ async function toggleDetailStep(stepIndex, event) {
 
   const roles = getTaskRoles(task);
 
-  // লক চেক
-  if (task.done && !roles.isCreator) {
-    toast('🔒 Task সম্পন্ন হয়ে গেছে, ক্রিয়েটর ছাড়া কেউ প্রোগ্রেস বদলাতে পারবে না।', 'warning');
+  if (task.done) {
+    toast('🔒 Task সম্পন্ন হয়েছে; progress আর পরিবর্তন করা যাবে না।', 'warning');
     return;
   }
-  
-  if (!roles.isCreator && !roles.isAssignee) return;
+  if (!roles.isAssignee) {
+    toast('শুধু assigned user task progress পরিবর্তন করতে পারবেন।', 'error');
+    return;
+  }
 
   const steps = (task.steps && task.steps.length) ? task.steps : DEFAULT_STEPS;
   const previousTask = { ...task };
@@ -759,51 +738,22 @@ function renderDetailTimerUI(task) {
   display.textContent = elapsed > 0 ? formatTaskTime(elapsed) : '00:00:00';
   display.className = 'tk-timer-display-lg' + (t?.running ? ' running' : '');
 
-  const btnToggle = document.getElementById('tkDetailTimerToggleBtn');
-  const btnStop = document.querySelector('#tkDetailBg .tk-timer-btn.stop');
-  
-  if (!btnToggle || !btnStop) return;
-
   const roles = getTaskRoles(task);
-
-  // ⭐ ক্রিয়েটর হলে সবসময় টাইমার কন্ট্রোল পাবে, অ্যাসাইনি Done হলে পাবে না
-  if (roles.isCreator) {
-    btnToggle.style.display = 'inline-flex';
-    btnStop.style.display = 'inline-flex';
-    
-    if (t?.running) {
-      btnToggle.className = 'tk-timer-btn pause';
-      btnToggle.innerHTML = '⏸️ Pause';
-    } else {
-      btnToggle.className = 'tk-timer-btn start';
-      btnToggle.innerHTML = elapsed > 0 ? '▶️ Resume' : '▶️ Start';
-    }
-  } 
-  else if (roles.isAssignee) {
-    btnToggle.style.display = 'none'; 
-    
-    if (task.timerStopped || task.done) {
-      btnStop.style.display = 'none'; 
-    } else {
-      btnStop.style.display = 'inline-flex';
-      
-      if (t?.running) {
-        btnStop.className = 'tk-timer-btn stop';
-        btnStop.innerHTML = '⏹️ Stop';
-        btnStop.onclick = () => stopTaskTimer(taskId);
-      } else {
-        btnStop.className = 'tk-timer-btn start';
-        btnStop.innerHTML = '▶️ Start';
-        btnStop.onclick = () => {
-          toggleTaskTimer(taskId); 
-          setTimeout(() => renderDetailTimerUI(task), 100);
-        };
-      }
-    }
-  } 
-  else {
-    btnToggle.style.display = 'none';
-    btnStop.style.display = 'none';
+  const btnStart = document.getElementById('tkDetailTimerToggleBtn');
+  const timerStatus = document.getElementById('tkDetailTimerStatus');
+  if (!btnStart) return;
+  const canStart = roles.isAssignee && !task.done && !task.timerRunning && !t?.running;
+  btnStart.style.display = canStart ? 'inline-flex' : 'none';
+  btnStart.disabled = !canStart;
+  btnStart.textContent = elapsed > 0 ? '▶️ Resume Timer' : '▶️ Start Timer';
+  if (timerStatus) {
+    timerStatus.textContent = task.done
+      ? 'Task completed · timer stopped'
+      : t?.running
+        ? 'Timer running · mark the task Done to stop'
+        : roles.isAssignee
+          ? 'Start the timer when you begin this task'
+          : 'Only the assigned user can start the timer';
   }
 }
 
@@ -853,10 +803,11 @@ async function markTaskDone() {
   if (!task) return;
 
   const roles = getTaskRoles(task);
-  if (!roles.isAssignee && !roles.isCreator) {
-    toast('Permission denied', 'error');
+  if (!roles.isAssignee) {
+    toast('শুধু assigned user task Done করতে পারবেন।', 'error');
     return;
   }
+  if (task.done) return;
 
   const steps = (task.steps && task.steps.length) ? task.steps : DEFAULT_STEPS;
   const previousTask = { ...task };
@@ -1001,6 +952,11 @@ async function saveTask() {
   const existing = isEdit ? tasksState.tasks.find(t => t.id === tasksState.editingTaskId) : null;
 
   const assignedToId = document.getElementById('tkFldAssigned').value;
+  if (isEdit && existing && String(assignedToId) !== String(existing.assignedTo || '') &&
+      (existing.done || existing.timerRunning || Number(existing.totalTime || 0) > 0 || Number(existing.stepsCompleted || 0) > 0)) {
+    toast('কাজ শুরু বা সম্পন্ন হওয়ার পর assignee পরিবর্তন করা যাবে না।', 'error');
+    return;
+  }
 
   const taskData = {
     id: isEdit ? tasksState.editingTaskId : ('task_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
@@ -1109,6 +1065,10 @@ function openEditStepsModal(taskId) {
     toast('❌ Only creator can edit steps', 'error');
     return;
   }
+  if (task.done || task.timerRunning || Number(task.totalTime || 0) > 0 || Number(task.stepsCompleted || 0) > 0) {
+    toast('কাজ শুরু হওয়ার পর task steps পরিবর্তন করা যাবে না।', 'warning');
+    return;
+  }
 
   _editingTaskId = taskId;
   _editingSteps = JSON.parse(JSON.stringify((task.steps && task.steps.length) ? task.steps : DEFAULT_STEPS));
@@ -1201,31 +1161,11 @@ async function saveEditSteps() {
     return;
   }
 
-  const oldCompleted = Math.min(task.stepsCompleted || 0, validSteps.length);
-  const wasDone = task.done === true;
-
-  task.steps = validSteps;
-  task.stepsCompleted = oldCompleted;
-
-  if (oldCompleted >= validSteps.length) {
-    task.done = true;
-    task.status = 'done';
-    task.stepsCompleted = validSteps.length;
-    task.timerStopped = true;
-    if (!wasDone && !task.completedBy) {
-      task.completedBy = null;
-      task.completedAt = Date.now();
-    }
-  } else {
-    task.done = false;
-    task.status = oldCompleted > 0 ? 'progress' : 'todo';
-    task.timerStopped = false;
-    if (wasDone) {
-      delete task.completedBy;
-      delete task.completedAt;
-    }
+  if (task.done || task.timerRunning || Number(task.totalTime || 0) > 0 || Number(task.stepsCompleted || 0) > 0) {
+    toast('কাজ শুরু হওয়ার পর task steps পরিবর্তন করা যাবে না।', 'warning');
+    return;
   }
-
+  task.steps = validSteps;
   task.updatedAt = Date.now();
 
   showLoading('Saving steps...');
