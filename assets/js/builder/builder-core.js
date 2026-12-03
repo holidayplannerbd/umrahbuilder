@@ -82,6 +82,7 @@ async function openBuilder() {
   setVal('markupPercent', 10);
   setVal('markupValue', 0);
   setVal('discountAmount', 0);
+  if ($('pkgShowQuotationCostBreakdown')) $('pkgShowQuotationCostBreakdown').checked = true;
 
   const vatDefault = s.vatPercent !== undefined ? s.vatPercent : 15;
   setVal('vatPercent', vatDefault);
@@ -180,6 +181,7 @@ async function editPackage(id) {
   setVal('markupPercent', p.markupPercent ?? 10);
   setVal('markupValue', p.markupValue ?? 0);
   setVal('discountAmount', p.discountAmount ?? 0);
+  if ($('pkgShowQuotationCostBreakdown')) $('pkgShowQuotationCostBreakdown').checked = p.showQuotationCostBreakdown !== false;
   setVal('pkgTemplateKey', p.templateKey || '');
 
   makkahItems = JSON.parse(JSON.stringify(p.makkahHotels || []));
@@ -359,7 +361,7 @@ async function savePackage() {
       ziyarahTransport: JSON.parse(JSON.stringify(ziyarahTransportItems)), makkahHotels: JSON.parse(JSON.stringify(makkahItems)), madinahHotels: JSON.parse(JSON.stringify(madinahItems)), flights: JSON.parse(JSON.stringify(flightItems)), transports: JSON.parse(JSON.stringify(transportItems)), visas: JSON.parse(JSON.stringify(visaItems)), services: JSON.parse(JSON.stringify(serviceItems)),
       hotelCost: t.hotelCost, flightCost: t.flightCost, transportCost: t.transportCost, visaCost: t.visaCost, serviceCost: t.serviceCost, ziyarahTransportCost: t.ziyarahTransportCost, subTotal: t.subTotal,
       vendorHotelCost: t.vendorHotelCost, vendorFlightCost: t.vendorFlightCost, vendorTransportCost: t.vendorTransportCost, vendorServiceCost: t.vendorServiceCost, vendorZiyarahCost: t.vendorZiyarahCost, vendorVisaCost: t.vendorVisaCost, totalVendorCost: t.totalVendorCost, flightProfit: t.flightProfit,
-      vatPercent: t.vatPercent, vatAmount: t.vatAmount, serviceFeeAmount: t.serviceFeeAmount, markupType: t.markupType, markupPercent: t.markupPercent, markupValue: t.markupValue, markupAmount: t.markupAmount, discountAmount: t.discountAmount, advanceAmount: t.advanceAmount, dueAmount: t.dueAmount, grandTotal: t.grandTotal, actualProfit: t.actualProfit, profitMargin: t.profitMargin, perPerson: t.perPerson, templateKey: strVal('pkgTemplateKey'), createdAt: previous?.createdAt || Date.now(), updatedAt: Date.now()
+      vatPercent: t.vatPercent, vatAmount: t.vatAmount, serviceFeeAmount: t.serviceFeeAmount, markupType: t.markupType, markupPercent: t.markupPercent, markupValue: t.markupValue, markupAmount: t.markupAmount, discountAmount: t.discountAmount, advanceAmount: t.advanceAmount, dueAmount: t.dueAmount, grandTotal: t.grandTotal, actualProfit: t.actualProfit, profitMargin: t.profitMargin, perPerson: t.perPerson, showQuotationCostBreakdown: $('pkgShowQuotationCostBreakdown')?.checked !== false, templateKey: strVal('pkgTemplateKey'), createdAt: previous?.createdAt || Date.now(), updatedAt: Date.now()
     };
 
     await dbSave(STORES.packages, data);

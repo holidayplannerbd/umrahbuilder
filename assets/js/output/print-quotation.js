@@ -379,7 +379,7 @@ async function printQuotation(id) {
     { key: 'infant', label: 'Infant' }
   ];
 
-  const costBreakdownHtml = passengerBreakdown.componentRows.length || passengerBreakdown.adjustmentRows.length ? `
+  const costBreakdownHtml = p.showQuotationCostBreakdown !== false && (passengerBreakdown.componentRows.length || passengerBreakdown.adjustmentRows.length) ? `
     <div class="cost-breakdown-section pdf-breakable" style="margin-top:20px;padding:16px 18px;background:#fffaf5;border:2px solid #fed7aa;border-radius:12px">
       <div style="font-size:15px;font-weight:900;color:#18181b;margin-bottom:5px;text-align:center">📊 Cost Breakdown (Per Person)</div>
       <div style="font-size:10px;font-weight:600;color:#71717a;margin-bottom:12px;text-align:center">Per-person rate by passenger type and package total</div>
@@ -563,11 +563,9 @@ async function printQuotation(id) {
                 <span>${p.advanceAmount ? 'DUE AMOUNT' : 'GRAND TOTAL'}</span>
                 <span style="color:#ea580c">${fmt(p.dueAmount || p.grandTotal)}</span>
               </div>
-              <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding-top:10px;border-top:2px solid #f97316">
-                ${breakdownPaxTypes.map(type => `<div style="text-align:center">
-                  <div style="font-size:10px;font-weight:700;color:#71717a">${type.label} / Person</div>
-                  <div style="margin-top:3px;font-size:13px;font-weight:900;color:#16a34a;font-variant-numeric:tabular-nums">${passengerBreakdown.counts[type.key] ? `৳ ${formatBreakdownRate(passengerBreakdown.categoryRates[type.key])}` : '—'}</div>
-                </div>`).join('')}
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0 2px;border-top:2px solid #f97316">
+                <span style="font-size:12px;font-weight:800;color:#71717a">Per Person</span>
+                <span style="font-size:15px;font-weight:900;color:#16a34a;font-variant-numeric:tabular-nums">${fmt(p.perPerson || 0)}</span>
               </div>
               ${p.validUntil ? `<div style="margin-top:10px;padding-top:10px;border-top:1px solid #e5e7eb;font-size:11px;color:#71717a;text-align:center;font-weight:600">⏳ Valid until: <strong style="color:#18181b">${p.validUntil}</strong></div>` : ''}
             </div>

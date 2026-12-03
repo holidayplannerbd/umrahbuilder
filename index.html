@@ -1591,7 +1591,16 @@ Cancellation within 24 hours: No refund</textarea></div>
         </div>
       </div>
       <div class="summary-section">
-        <h3>💰 Total Calculation</h3>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px">
+          <h3 style="margin:0">💰 Total Calculation</h3>
+          <label class="quotation-breakdown-toggle" for="pkgShowQuotationCostBreakdown" title="Show or hide the detailed breakdown in the quotation">
+            <span>Quotation breakdown</span>
+            <span class="quotation-breakdown-switch">
+              <input type="checkbox" id="pkgShowQuotationCostBreakdown" checked aria-label="Show cost breakdown in quotation">
+              <span class="quotation-breakdown-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
         <div class="summary-grid">
           <div class="summary-item"><div class="s-label">🏨 Hotel (Sell)</div><div class="s-val" id="sumHotel">৳ 0</div></div>
           <div class="summary-item"><div class="s-label">✈ Flight (Sell)</div><div class="s-val" id="sumFlight">৳ 0</div></div>
