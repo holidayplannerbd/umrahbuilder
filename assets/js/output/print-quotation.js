@@ -250,6 +250,7 @@ async function printQuotation(id) {
 
   /* Preload hotel images as data URLs */
   const hotelImages = {};
+  const showQuotationHotelPrices = p.showQuotationHotelPrices !== false;
   for (const h of [...makkahHotels, ...madinahHotels]) {
     if (h.imageIds && h.imageIds.length) {
       const dataUrl = await getImageDataURL(h.imageIds[0]);
@@ -280,7 +281,7 @@ async function printQuotation(id) {
               ${h.distance ? `<div style="font-size:10px;color:#a1a1aa;margin-top:2px">📍 ${esc(h.distance)}</div>` : ''}
             </div>
           </div>
-        </td><td colspan="4" style="padding:10px;text-align:center;color:#a1a1aa;font-size:10px">No rooms</td></tr>`;
+        </td><td colspan="${showQuotationHotelPrices ? 4 : 2}" style="padding:10px;text-align:center;color:#a1a1aa;font-size:10px">No rooms</td></tr>`;
       }
 
       return rooms.map((r, idx) => {
@@ -312,8 +313,8 @@ async function printQuotation(id) {
           </td>
           <td style="padding:8px;border-bottom:1px solid #f4f4f5;font-size:11px">Room ${idx + 1} · ${typeLabel} · ${guests}${mealLabel}</td>
           <td style="padding:8px;border-bottom:1px solid #f4f4f5;font-size:11px">${r.nights || 0}</td>
-          <td style="padding:8px;border-bottom:1px solid #f4f4f5;font-size:11px">${fmt(totalRatePerNight)}</td>
-          <td style="padding:8px;border-bottom:1px solid #f4f4f5;font-size:11px"><strong>${fmt(total)}</strong></td>
+          ${showQuotationHotelPrices ? `<td style="padding:8px;border-bottom:1px solid #f4f4f5;font-size:11px">${fmt(totalRatePerNight)}</td>
+          <td style="padding:8px;border-bottom:1px solid #f4f4f5;font-size:11px"><strong>${fmt(total)}</strong></td>` : ''}
         </tr>`;
       }).join('');
     }).join('');
@@ -500,19 +501,18 @@ async function printQuotation(id) {
 
             <div style="font-size:12px;font-weight:900;color:#18181b;margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid #f97316;text-transform:uppercase;letter-spacing:1px">🏨 Hotel Accommodation</div>
             <table class="hotel-table" style="width:100%;table-layout:fixed;border-collapse:collapse;font-size:11px;margin-bottom:16px;border:1px solid #e5e7eb">
-              <colgroup><col style="width:26%"><col style="width:27%"><col style="width:7%"><col style="width:18%"><col style="width:22%"></colgroup>
+              <colgroup>${showQuotationHotelPrices ? '<col style="width:26%"><col style="width:27%"><col style="width:7%"><col style="width:18%"><col style="width:22%">' : '<col style="width:48%"><col style="width:42%"><col style="width:10%">'}</colgroup>
               <thead>
                 <tr style="background:#fef3c7">
                   <th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Hotel</th>
                   <th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Room / Sharing</th>
                   <th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Nights</th>
-                  <th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Rate/Night</th>
-                  <th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Total</th>
+                  ${showQuotationHotelPrices ? '<th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Rate/Night</th><th style="padding:9px;text-align:left;color:#92400e;font-size:9.5px;text-transform:uppercase;font-weight:800">Total</th>' : ''}
                 </tr>
               </thead>
               <tbody>
-                ${hotelRowsHTML || '<tr><td colspan="5" style="padding:14px;text-align:center;color:#999">No hotels</td></tr>'}
-                ${hotelRowsHTML ? `<tr style="background:#fff7ed;height:42px"><td colspan="4" style="padding:11px;text-align:right;vertical-align:middle;line-height:1.2;font-weight:900;color:#92400e;text-transform:uppercase;font-size:10px;border-top:2px solid #f97316">Hotel Subtotal</td><td style="padding:11px;text-align:right;vertical-align:middle;line-height:1.2;white-space:nowrap;min-width:28mm;font-weight:900;color:#ea580c;font-size:13px;border-top:2px solid #f97316"><span style="display:inline-block;white-space:nowrap">${fmt(grandHotelTotal)}</span></td></tr>` : ''}
+                ${hotelRowsHTML || `<tr><td colspan="${showQuotationHotelPrices ? 5 : 3}" style="padding:14px;text-align:center;color:#999">No hotels</td></tr>`}
+                ${hotelRowsHTML && showQuotationHotelPrices ? `<tr style="background:#fff7ed;height:42px"><td colspan="4" style="padding:11px;text-align:right;vertical-align:middle;line-height:1.2;font-weight:900;color:#92400e;text-transform:uppercase;font-size:10px;border-top:2px solid #f97316">Hotel Subtotal</td><td style="padding:11px;text-align:right;vertical-align:middle;line-height:1.2;white-space:nowrap;min-width:28mm;font-weight:900;color:#ea580c;font-size:13px;border-top:2px solid #f97316"><span style="display:inline-block;white-space:nowrap">${fmt(grandHotelTotal)}</span></td></tr>` : ''}
               </tbody>
             </table>
 
