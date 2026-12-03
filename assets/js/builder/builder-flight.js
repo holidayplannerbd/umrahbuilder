@@ -17,6 +17,17 @@ function addFlightItem() {
     returnFrom: '',
     returnTo: '',
     returnAirline: '',
+    flightNumber: '',
+    departureDate: '',
+    departureTime: '',
+    arrivalDate: '',
+    arrivalTime: '',
+    baggageAllowance: '',
+    returnFlightNumber: '',
+    returnDepartureDate: '',
+    returnDepartureTime: '',
+    returnArrivalDate: '',
+    returnArrivalTime: '',
     
     // ⭐ Combined Pricing Fields (Adult/Child/Infant)
     fareAdult: 0,
@@ -52,6 +63,9 @@ function onFlightItemChange(itemId, flightId) {
       flightId: null, from: '', to: '', airline: '', tripType: 'round_trip',
       vendorId: '',
       returnFrom: '', returnTo: '', returnAirline: '',
+      flightNumber: '', departureDate: '', departureTime: '', arrivalDate: '', arrivalTime: '',
+      baggageAllowance: '', returnFlightNumber: '', returnDepartureDate: '', returnDepartureTime: '',
+      returnArrivalDate: '', returnArrivalTime: '',
       fareAdult: 0, costAdult: 0,
       fareChild: 0, costChild: 0,
       fareInfant: 0, costInfant: 0,
@@ -70,6 +84,17 @@ function onFlightItemChange(itemId, flightId) {
     f.returnFrom = dbF.returnFrom || '';
     f.returnTo = dbF.returnTo || '';
     f.returnAirline = dbF.returnAirline || '';
+    f.flightNumber = '';
+    f.departureDate = '';
+    f.departureTime = '';
+    f.arrivalDate = '';
+    f.arrivalTime = '';
+    f.baggageAllowance = '';
+    f.returnFlightNumber = '';
+    f.returnDepartureDate = '';
+    f.returnDepartureTime = '';
+    f.returnArrivalDate = '';
+    f.returnArrivalTime = '';
     
     // Combined Pricing
     f.fareAdult = dbF.fareAdult || dbF.fare || 0;
@@ -97,6 +122,17 @@ function updateFlightSellPrice(itemId, passengerType, value) {
   f[field] = Math.max(0, parseFloat(value) || 0);
   renderFlightsList();
   recalc();
+}
+
+function updateFlightDetail(itemId, field, value) {
+  const flight = flightItems.find(item => item.id === itemId);
+  const fields = [
+    'airline', 'flightNumber', 'departureDate', 'departureTime', 'arrivalDate', 'arrivalTime',
+    'baggageAllowance', 'returnAirline', 'returnFlightNumber', 'returnDepartureDate',
+    'returnDepartureTime', 'returnArrivalDate', 'returnArrivalTime'
+  ];
+  if (!flight || !fields.includes(field)) return;
+  flight[field] = String(value || '').trim();
 }
 
 /* ==================== CALCULATE TOTALS ==================== */
@@ -162,11 +198,35 @@ function renderFlightsList() {
 
       ${f.flightId ? `
         <div style="padding:10px 12px;background:var(--bg-2);border-radius:10px;margin-bottom:12px;font-size:11.5px;line-height:1.6">
-          <b>${isRound ? '🔄 Round Trip' : '➡️ One Way'}</b><br>
+          <b>${isRound ? '🔄 Round Trip' : '➡️ One Way'}</b>${f.airline ? `<br>Airline: <b>${esc(f.airline)}</b>` : ''}<br>
           ${isRound 
             ? `Going: <b>${esc(f.from)} → ${esc(f.to)}</b><br>Return: <b>${esc(f.returnFrom || f.to)} → ${esc(f.returnTo || f.from)}</b>`
             : `${esc(f.from)} → ${esc(f.to)}`}
         </div>
+
+        <div style="padding:12px;background:var(--bg-2);border-radius:10px;margin-bottom:12px">
+          <div style="font-size:11px;font-weight:800;margin-bottom:10px">🛫 Going Flight Details</div>
+          <div class="grid-2">
+            <div class="field"><label>Airline name</label><input type="text" value="${escapeAttr(f.airline || '')}" placeholder="e.g. Biman Bangladesh Airlines" onchange="updateFlightDetail(${f.id},'airline',this.value)"></div>
+            <div class="field"><label>Flight number</label><input type="text" value="${escapeAttr(f.flightNumber || '')}" placeholder="e.g. BG 305" onchange="updateFlightDetail(${f.id},'flightNumber',this.value)"></div>
+            <div class="field"><label>Baggage allowance (kg)</label><input type="text" value="${escapeAttr(f.baggageAllowance || '')}" placeholder="e.g. 30 kg checked + 7 kg cabin" onchange="updateFlightDetail(${f.id},'baggageAllowance',this.value)"></div>
+            <div class="field"><label>Departure date</label><input type="date" value="${escapeAttr(f.departureDate || '')}" onchange="updateFlightDetail(${f.id},'departureDate',this.value)"></div>
+            <div class="field"><label>Departure time</label><input type="time" value="${escapeAttr(f.departureTime || '')}" onchange="updateFlightDetail(${f.id},'departureTime',this.value)"></div>
+            <div class="field"><label>Arrival date</label><input type="date" value="${escapeAttr(f.arrivalDate || '')}" onchange="updateFlightDetail(${f.id},'arrivalDate',this.value)"></div>
+            <div class="field"><label>Arrival time</label><input type="time" value="${escapeAttr(f.arrivalTime || '')}" onchange="updateFlightDetail(${f.id},'arrivalTime',this.value)"></div>
+          </div>
+        </div>
+        ${isRound ? `<div style="padding:12px;background:var(--bg-2);border-radius:10px;margin-bottom:12px">
+          <div style="font-size:11px;font-weight:800;margin-bottom:10px">🛬 Return Flight Details</div>
+          <div class="grid-2">
+            <div class="field"><label>Return airline name</label><input type="text" value="${escapeAttr(f.returnAirline || f.airline || '')}" placeholder="Same as going airline if applicable" onchange="updateFlightDetail(${f.id},'returnAirline',this.value)"></div>
+            <div class="field"><label>Return flight number</label><input type="text" value="${escapeAttr(f.returnFlightNumber || '')}" placeholder="e.g. BG 306" onchange="updateFlightDetail(${f.id},'returnFlightNumber',this.value)"></div>
+            <div class="field"><label>Departure date</label><input type="date" value="${escapeAttr(f.returnDepartureDate || '')}" onchange="updateFlightDetail(${f.id},'returnDepartureDate',this.value)"></div>
+            <div class="field"><label>Departure time</label><input type="time" value="${escapeAttr(f.returnDepartureTime || '')}" onchange="updateFlightDetail(${f.id},'returnDepartureTime',this.value)"></div>
+            <div class="field"><label>Arrival date</label><input type="date" value="${escapeAttr(f.returnArrivalDate || '')}" onchange="updateFlightDetail(${f.id},'returnArrivalDate',this.value)"></div>
+            <div class="field"><label>Arrival time</label><input type="time" value="${escapeAttr(f.returnArrivalTime || '')}" onchange="updateFlightDetail(${f.id},'returnArrivalTime',this.value)"></div>
+          </div>
+        </div>` : ''}
 
         <div class="flight-pricing-grid">
           ${passengerPrices.map(p => `

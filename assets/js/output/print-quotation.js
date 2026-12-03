@@ -474,6 +474,36 @@ async function printQuotation(id) {
       </ul>
     </div>` : '';
 
+  const flightDateTime = (date, time) =>
+    [date, time].filter(Boolean).map(value => esc(value)).join(' · ') || 'To be confirmed';
+  const flightDetails = (p.flights || []).filter(flight =>
+    flight.from || flight.to || flight.airline || flight.flightNumber || flight.departureDate
+  ).map((flight, index) => {
+    const renderSegment = (label, from, to, airline, flightNumber, departureDate, departureTime, arrivalDate, arrivalTime) => `
+      <div style="padding:12px;background:#fff;border:1px solid #e5e7eb;border-radius:8px;margin-top:8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+          <strong style="font-size:11px;color:#18181b">${label}: ${esc(from || '—')} → ${esc(to || '—')}</strong>
+          <span style="font-size:10px;color:#52525b">${esc(airline || 'Airline to be confirmed')}${flightNumber ? ` · ${esc(flightNumber)}` : ''}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:9px">
+          <div style="font-size:10px;color:#71717a">Departure<br><strong style="color:#27272a">${flightDateTime(departureDate, departureTime)}</strong></div>
+          <div style="font-size:10px;color:#71717a">Arrival<br><strong style="color:#27272a">${flightDateTime(arrivalDate, arrivalTime)}</strong></div>
+        </div>
+      </div>`;
+    const roundTrip = flight.tripType === 'round_trip' || flight.returnFrom || flight.returnTo;
+    return `<div style="padding:12px;background:#f8fafc;border:1px solid #dbeafe;border-radius:10px;margin-top:10px">
+      <div style="font-size:12px;font-weight:900;color:#18181b">Flight ${index + 1}</div>
+      ${renderSegment('Going', flight.from, flight.to, flight.airline, flight.flightNumber, flight.departureDate, flight.departureTime, flight.arrivalDate, flight.arrivalTime)}
+      ${roundTrip ? renderSegment('Return', flight.returnFrom || flight.to, flight.returnTo || flight.from, flight.returnAirline || flight.airline, flight.returnFlightNumber, flight.returnDepartureDate, flight.returnDepartureTime, flight.returnArrivalDate, flight.returnArrivalTime) : ''}
+      ${flight.baggageAllowance ? `<div style="margin-top:9px;font-size:10px;color:#52525b">🧳 Baggage allowance: <strong>${esc(flight.baggageAllowance)}</strong></div>` : ''}
+    </div>`;
+  }).join('');
+  const flightDetailsHtml = flightDetails ? `
+    <div class="pdf-breakable" style="margin-top:18px">
+      <div style="font-size:12px;font-weight:900;color:#18181b;margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid #f97316;text-transform:uppercase;letter-spacing:1px">✈ Flight Details</div>
+      ${flightDetails}
+    </div>` : '';
+
   const html = `<div class="modal-bg act" id="invoiceModal" style="background:#e8e8ec;backdrop-filter:none">
     <div class="modal" style="max-width:880px;border-radius:0">
       <div class="modal-head" style="background:#f5f5f7">
@@ -515,6 +545,8 @@ async function printQuotation(id) {
                 ${hotelRowsHTML && showQuotationHotelPrices ? `<tr style="background:#fff7ed;height:42px"><td colspan="4" style="padding:11px;text-align:right;vertical-align:middle;line-height:1.2;font-weight:900;color:#92400e;text-transform:uppercase;font-size:10px;border-top:2px solid #f97316">Hotel Subtotal</td><td style="padding:11px;text-align:right;vertical-align:middle;line-height:1.2;white-space:nowrap;min-width:28mm;font-weight:900;color:#ea580c;font-size:13px;border-top:2px solid #f97316"><span style="display:inline-block;white-space:nowrap">${fmt(grandHotelTotal)}</span></td></tr>` : ''}
               </tbody>
             </table>
+
+            ${flightDetailsHtml}
 
             ${itineraryRows.length ? `
               <div style="font-size:12px;font-weight:900;color:#18181b;margin:18px 0 12px;padding-bottom:6px;border-bottom:2px solid #f97316;text-transform:uppercase;letter-spacing:1px">📅 Day-wise Itinerary</div>
