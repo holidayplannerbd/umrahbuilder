@@ -57,6 +57,7 @@ function chatbotReset() {
       <button class="chatbot-quick-btn" onclick="chatbotAsk('hotel')">🏨 Hotel Booking</button>
       <button class="chatbot-quick-btn" onclick="chatbotAsk('hotel_list')">📋 Hotel List</button>
       <button class="chatbot-quick-btn" onclick="chatbotAsk('ziyarah')">★ Ziyarah Car</button>
+      <button class="chatbot-quick-btn" onclick="chatbotAsk('business_report')">📊 Business Report</button>
       <button class="chatbot-quick-btn" onclick="chatbotAsk('help')">❓ Help</button>
     </div>
   `;
@@ -151,6 +152,11 @@ function chatbotAsk(command) {
     return;
   }
 
+  if (command === 'business_report') {
+    chatbotShowBusinessReport();
+    return;
+  }
+
   if (command === 'hotel') {
     chatState = { ...chatState, step: 'ask_cities', mode: 'hotel' };
     saveChatState();
@@ -180,9 +186,319 @@ function chatbotAsk(command) {
   }
 }
 
+/* ==================== BUSINESS REPORT ==================== */
+function chatbotBusinessTimestamp(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value.toDate === 'function') value = value.toDate();
+  else if (value && Number.isFinite(value.seconds)) return value.seconds * 1000;
+
+  if (typeof value === 'string' && /^\d{10,13}$/.test(value.trim())) {
+    const numeric = Number(value);
+    return value.trim().length <= 10 ? numeric * 1000 : numeric;
+  }
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function chatbotBusinessMonth(offset) {
+  const now = new Date();
+  const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
+  const end = new Date(now.getFullYear(), now.getMonth() + offset + 1, 1);
+  return {
+    start: start.getTime(),
+    end: end.getTime(),
+    label: start.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  };
+}
+
+function chatbotBusinessPeriodMetrics(period, packages, activePackageIds, customers, toNumber) {
+  const packageDate = p => chatbotBusinessTimestamp(p.createdAt);
+  const periodPackages = packages.filter(p => {
+    const createdAt = packageDate(p);
+    return createdAt !== null && createdAt >= period.start && createdAt < period.end;
+  });
+  const activePeriodPackages = periodPackages.filter(p => {
+    const status = String(p.status || '').toLowerCase();
+    return status !== 'cancelled' && status !== 'canceled';
+  });
+
+  const packageValue = activePeriodPackages.reduce((sum, p) => sum + toNumber(p.grandTotal), 0);
+  const paidSales = activePeriodPackages
+    .filter(p => String(p.status || '').toLowerCase() === 'paid')
+    .reduce((sum, p) => sum + toNumber(p.grandTotal), 0);
+  const projectedProfit = activePeriodPackages.reduce((sum, p) => {
+    return sum + toNumber(p.grandTotal) - toNumber(getPackageVendorCost(p))
+      - toNumber(p.vatAmount) - toNumber(p.serviceFeeAmount);
+  }, 0);
+
+  let customerCollected = 0;
+  customers.forEach(customer => {
+    (customer.payments || []).forEach(payment => {
+      const createdAt = chatbotBusinessTimestamp(payment.createdAt);
+      if (activePackageIds.has(String(payment.packageId))
+        && createdAt !== null && createdAt >= period.start && createdAt < period.end) {
+        customerCollected += Math.max(0, toNumber(payment.amount));
+      }
+    });
+  });
+  activePeriodPackages.forEach(p => {
+    const advance = getPackageAdvance(p);
+    const createdAt = packageDate(p);
+    if (advance <= 0 || p.id === undefined || p.id === null
+      || createdAt === null || createdAt < period.start || createdAt >= period.end) return;
+    const advanceRecorded = customers.some(customer =>
+      (customer.payments || []).some(payment =>
+        String(payment.packageId) === String(p.id) && payment.isAdvance
+      )
+    );
+    if (!advanceRecorded) customerCollected += advance;
+  });
+
+  return {
+    packageCount: periodPackages.length,
+    packageValue,
+    paidSales,
+    customerCollected,
+    projectedProfit
+  };
+}
+
+function chatbotShowBusinessReport() {
+  const packages = STORE.packages || [];
+  const customers = STORE.customers || [];
+  const vendors = STORE.vendors || [];
+  const activePackages = packages.filter(p => {
+    const status = String(p.status || '').toLowerCase();
+    return status !== 'cancelled' && status !== 'canceled';
+  });
+  const activePackageIds = new Set(activePackages
+    .filter(p => p.id !== undefined && p.id !== null)
+    .map(p => String(p.id)));
+  const toNumber = value => {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : 0;
+  };
+  const currency = value => `৳${toNumber(value).toLocaleString()}`;
+  const packageValue = activePackages.reduce((sum, p) => sum + toNumber(p.grandTotal), 0);
+  const paidSales = activePackages
+    .filter(p => String(p.status || '').toLowerCase() === 'paid')
+    .reduce((sum, p) => sum + toNumber(p.grandTotal), 0);
+  const vendorCost = activePackages.reduce((sum, p) => sum + toNumber(getPackageVendorCost(p)), 0);
+  const projectedProfit = activePackages.reduce((sum, p) => {
+    return sum + toNumber(p.grandTotal) - toNumber(getPackageVendorCost(p))
+      - toNumber(p.vatAmount) - toNumber(p.serviceFeeAmount);
+  }, 0);
+
+  let customerCollected = 0;
+  customers.forEach(customer => {
+    (customer.payments || []).forEach(payment => {
+      if (activePackageIds.has(String(payment.packageId))) {
+        customerCollected += Math.max(0, toNumber(payment.amount));
+      }
+    });
+  });
+  activePackages.forEach(p => {
+    const advance = getPackageAdvance(p);
+    if (advance <= 0 || p.id === undefined || p.id === null) return;
+    const advanceRecorded = customers.some(customer =>
+      (customer.payments || []).some(payment =>
+        String(payment.packageId) === String(p.id) && payment.isAdvance
+      )
+    );
+    if (!advanceRecorded) customerCollected += advance;
+  });
+
+  let vendorPaid = 0;
+  vendors.forEach(vendor => {
+    (vendor.payments || []).forEach(payment => {
+      if (activePackageIds.has(String(payment.packageId))) {
+        vendorPaid += Math.max(0, toNumber(payment.amount));
+      }
+    });
+  });
+
+  const statusCounts = {};
+  packages.forEach(p => {
+    const status = String(p.status || 'Draft');
+    statusCounts[status] = (statusCounts[status] || 0) + 1;
+  });
+  const stageGroups = [
+    ['Draft', ['Draft']],
+    ['Quoted', ['Quoted']],
+    ['Follow-up', ['Follow-up']],
+    ['Confirmed / processing', ['Confirmed', 'Visa Processing', 'Ticketed']],
+    ['Paid / completed', ['Paid', 'Completed', 'Travelled']],
+    ['Cancelled', ['Cancelled', 'Canceled']]
+  ];
+  const groupedStatuses = new Set();
+  const stageSummary = stageGroups.map(([label, statuses]) => {
+    statuses.forEach(status => groupedStatuses.add(status));
+    const count = statuses.reduce((sum, status) => sum + (statusCounts[status] || 0), 0);
+    return `<div class="business-report-stage"><strong>${count}</strong><span>${esc(label)}</span></div>`;
+  });
+  const otherStatusCount = Object.entries(statusCounts)
+    .filter(([status]) => !groupedStatuses.has(status))
+    .reduce((sum, [, count]) => sum + count, 0);
+  if (otherStatusCount) {
+    stageSummary.push(`<div class="business-report-stage"><strong>${otherStatusCount}</strong><span>Other status</span></div>`);
+  }
+
+  const currentMonth = chatbotBusinessMonth(0);
+  const previousMonth = chatbotBusinessMonth(-1);
+  const activeIds = new Set(activePackageIds);
+  const currentMetrics = chatbotBusinessPeriodMetrics(currentMonth, packages, activeIds, customers, toNumber);
+  const previousMetrics = chatbotBusinessPeriodMetrics(previousMonth, packages, activeIds, customers, toNumber);
+  const comparisonLine = (label, current, previous, isCurrency) => {
+    const delta = current - previous;
+    const format = value => isCurrency ? currency(value) : toNumber(value).toLocaleString();
+    const change = delta === 0 ? 'No change' : `${delta > 0 ? '↑ +' : '↓ -'}${format(Math.abs(delta))}`;
+    const percent = previous > 0 ? ` (${((delta / previous) * 100).toFixed(1)}%)` : '';
+    const trend = delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat';
+    return `<div class="business-report-compare-row">
+      <span class="business-report-compare-label">${esc(label)}</span>
+      <div class="business-report-compare-values">
+        <strong>${format(current)}</strong><small>vs ${format(previous)}</small>
+        <span class="business-report-trend ${trend}">${change}${percent}</span>
+      </div>
+    </div>`;
+  };
+
+  const todayStr = today();
+  const daysLate = dueDate => {
+    const due = new Date(`${dueDate}T00:00:00`).getTime();
+    const todayTime = new Date(`${todayStr}T00:00:00`).getTime();
+    return Number.isFinite(due) && Number.isFinite(todayTime)
+      ? Math.floor((todayTime - due) / 86400000)
+      : 0;
+  };
+  const inactivePackageStatuses = ['confirmed', 'paid', 'travelled', 'completed', 'cancelled', 'canceled'];
+  const overdueItems = [];
+  (STORE.followups || []).forEach(lead => {
+    const isOpen = typeof isLeadOpen === 'function'
+      ? isLeadOpen(lead)
+      : !lead.completed && !['won', 'lost', 'hold'].includes(String(lead.status || 'new').toLowerCase());
+    const dueDate = lead.nextDate || lead.date || '';
+    const lateDays = dueDate ? daysLate(dueDate) : 0;
+    if (!isOpen || lateDays < 1) return;
+    const priority = String(lead.priority || 'medium').toLowerCase();
+    overdueItems.push({
+      type: 'Lead',
+      name: lead.name || 'Unnamed lead',
+      phone: lead.phone || '',
+      dueDate,
+      lateDays,
+      priorityRank: priority === 'high' ? 0 : priority === 'low' ? 2 : 1,
+      value: toNumber(lead.estimatedValue),
+      owner: (TEAM_MEMBERS || []).find(member => String(member.id) === String(lead.assignedTo || ''))?.name || ''
+    });
+  });
+  packages.forEach(p => {
+    const status = String(p.status || '');
+    const normalizedStatus = status.toLowerCase();
+    const dueDate = p.followupDate || (status === 'Follow-up' ? todayStr : '');
+    const needsFollowup = status === 'Follow-up'
+      || (dueDate && !inactivePackageStatuses.includes(normalizedStatus));
+    const lateDays = dueDate ? daysLate(dueDate) : 0;
+    if (!needsFollowup || lateDays < 1) return;
+    overdueItems.push({
+      type: 'Package',
+      name: p.customerName || p.name || 'Unnamed package',
+      phone: p.customerPhone || '',
+      dueDate,
+      lateDays,
+      priorityRank: 1,
+      value: toNumber(p.grandTotal),
+      owner: ''
+    });
+  });
+  overdueItems.sort((a, b) => a.priorityRank - b.priorityRank
+    || b.lateDays - a.lateDays || b.value - a.value);
+
+  const customerDue = Math.max(0, packageValue - customerCollected);
+  const vendorDue = Math.max(0, vendorCost - vendorPaid);
+  const profitMargin = packageValue > 0 ? (projectedProfit / packageValue) * 100 : 0;
+  const overdueSummary = overdueItems.length
+    ? overdueItems.slice(0, 5).map(item =>
+      `<div class="business-report-overdue-item">
+        <div class="business-report-overdue-head">
+          <span class="business-report-type">${esc(item.type)}</span>
+          <b>${esc(item.name)}</b>
+          <span class="business-report-late">${item.lateDays}d overdue</span>
+        </div>
+        <div class="business-report-overdue-meta">
+          <span>${esc(item.dueDate)}</span>${item.phone ? `<span>☎ ${esc(item.phone)}</span>` : ''}
+          ${item.owner ? `<span>👤 ${esc(item.owner)}</span>` : ''}${item.value ? `<span>${currency(item.value)}</span>` : ''}
+        </div>
+      </div>`
+    ).join('')
+    : 'কোনো overdue follow-up নেই।';
+  const summary = !activePackages.length
+    ? 'এখন কোনো active package নেই।'
+    : customerDue > vendorDue
+      ? `Customer collection-এর তুলনায় বাকি বেশি — customer due ${currency(customerDue)}।`
+      : vendorDue > customerDue
+        ? `Vendor commitment বেশি — vendor due ${currency(vendorDue)}।`
+        : 'Customer ও vendor outstanding প্রায় সমান।';
+
+  chatbotAddHtml(`<div class="chatbot-bubble full-width business-report">
+    <div class="business-report-header">
+      <div><span class="business-report-eyebrow">LIVE BUSINESS SNAPSHOT</span><h3>📊 Business Analysis</h3></div>
+      <time>${new Date().toLocaleDateString()}</time>
+    </div>
+    <div class="business-report-summary"><span>QUICK READ</span><strong>${summary}</strong></div>
+    <div class="business-report-section">
+      <div class="business-report-section-title">📦 Package overview <span>${packages.length} total</span></div>
+      <div class="business-report-kpis">
+        <div class="business-report-kpi featured"><span>Active package value</span><strong>${currency(packageValue)}</strong><small>${activePackages.length} active packages</small></div>
+        <div class="business-report-kpi"><span>Paid-status sales</span><strong>${currency(paidSales)}</strong><small>Paid status only</small></div>
+        <div class="business-report-kpi"><span>Customer collected</span><strong>${currency(customerCollected)}</strong><small>Linked active packages</small></div>
+        <div class="business-report-kpi"><span>Estimated customer due</span><strong>${currency(customerDue)}</strong><small>Current outstanding</small></div>
+      </div>
+    </div>
+    <div class="business-report-section">
+      <div class="business-report-section-title">💼 Cost &amp; profit</div>
+      <div class="business-report-kpis">
+        <div class="business-report-kpi"><span>Vendor cost</span><strong>${currency(vendorCost)}</strong><small>Active packages</small></div>
+        <div class="business-report-kpi"><span>Vendor paid</span><strong>${currency(vendorPaid)}</strong><small>Linked payments</small></div>
+        <div class="business-report-kpi"><span>Estimated vendor due</span><strong>${currency(vendorDue)}</strong><small>Current outstanding</small></div>
+        <div class="business-report-kpi profit"><span>Projected net profit</span><strong>${currency(projectedProfit)}</strong><small>${profitMargin.toFixed(1)}% margin</small></div>
+      </div>
+    </div>
+    <div class="business-report-section">
+      <div class="business-report-section-title">🧭 Package stages <span>Current status snapshot</span></div>
+      <div class="business-report-stages">${stageSummary.join('')}</div>
+      <div class="business-report-note">এটি বর্তমান status-এর snapshot; status history না থাকায় historical conversion rate নয়।</div>
+    </div>
+    <div class="business-report-section">
+      <div class="business-report-section-title">📆 ${currentMonth.label} <span>vs ${previousMonth.label}</span></div>
+      <div class="business-report-comparison">
+    ${comparisonLine('Packages created', currentMetrics.packageCount, previousMetrics.packageCount, false)}
+    ${comparisonLine('Active package value', currentMetrics.packageValue, previousMetrics.packageValue, true)}
+    ${comparisonLine('Paid-status package value', currentMetrics.paidSales, previousMetrics.paidSales, true)}
+    ${comparisonLine('Customer collections', currentMetrics.customerCollected, previousMetrics.customerCollected, true)}
+    ${comparisonLine('Projected profit', currentMetrics.projectedProfit, previousMetrics.projectedProfit, true)}
+      </div>
+    </div>
+    <div class="business-report-section">
+      <div class="business-report-section-title">⏰ Overdue follow-ups <span class="business-report-count">${overdueItems.length}</span></div>
+      <div class="business-report-overdue-list">${overdueSummary}</div>
+    </div>
+    <details class="business-report-method">
+      <summary>How these numbers are calculated</summary>
+      <p>Cancelled packages বাদ। Collection ও vendor paid-এ active package-এর linked payments ধরা হয়েছে; unrecorded advance একবার যোগ করা হয়। Monthly package value/profit package creation month অনুযায়ী, আর collection payment creation date অনুযায়ী; date না থাকা record monthly comparison-এ বাদ। Paid-status value বর্তমান status-ভিত্তিক; status history না থাকায় payment conversion date নয়। Projected profit থেকে vendor cost, VAT ও service fee বাদ; refund অন্তর্ভুক্ত নয়।</p>
+    </details>
+  </div>`);
+}
+
 /* ==================== PROCESS USER INPUT ==================== */
 function chatbotProcess(rawText) {
   const text = String(rawText || '').toLowerCase();
+
+  if (/(business\s+report|analytics|analysis|summary|report|রিপোর্ট|এনালাইটিক্স|অ্যানালিটিক্স|সারাংশ|বিশ্লেষণ|ব্যবসার\s+(?:অবস্থা|রিপোর্ট))/i.test(text)) {
+    chatbotShowBusinessReport();
+    return;
+  }
 
   /* Step-based flow */
   if (chatState.step) {
