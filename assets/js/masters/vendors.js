@@ -934,10 +934,10 @@ function getPackageHotelVendorBreakdown(pkg) {
 function getVendorHotelPaid(pkgId, vendorId, allocationKey = '') {
   let paid = 0;
   STORE.vendors.forEach(v => (v.payments || []).forEach(pm => {
-    if (pm.packageId === pkgId &&
-        pm.category === 'hotel' &&
+    if (String(pm.packageId) === String(pkgId) &&
+        String(pm.category || '').toLowerCase() === 'hotel' &&
         String(v.id) === String(vendorId) &&
-        (!allocationKey || pm.allocationKey === allocationKey)) {
+        (!allocationKey || String(pm.allocationKey || '') === String(allocationKey))) {
       paid += Number(pm.amount || 0);
     }
   }));
@@ -1276,6 +1276,11 @@ async function savePaymentTransaction(targetType, targetId, packageId, amount, p
 
 async function savePayment() {
   clearAllErrors();
+  const activePackageModal = typeof currentViewPackageId !== 'undefined'
+    && currentViewPackageId
+    && Array.from(document.querySelectorAll('#modalsContainer .modal-bg.act h2'))
+      .some(heading => heading.textContent.includes('Package Details'));
+  const packageIdToRefresh = activePackageModal ? currentViewPackageId : null;
   const amount = parseFloat($('payAmount').value) || 0;
   if (!Number.isFinite(amount) || amount <= 0) {
     setError('payAmount', 'Enter a valid amount greater than zero');
@@ -1363,7 +1368,7 @@ async function savePayment() {
 
     // UI রিফ্রেশ
     if (targetType === 'customer') { 
-      viewCustomer(targetId); 
+      if (!packageIdToRefresh) viewCustomer(targetId);
       renderCustomersTable(); 
     } else { 
       viewVendor(targetId); 
@@ -1371,20 +1376,11 @@ async function savePayment() {
     }
 
     // ⭐⭐ যদি Package Details মডাল ওপেন থাকে, তবে সেটি রিফ্রেশ করা
-    if (typeof currentViewPackageId !== 'undefined' && currentViewPackageId) {
-      const isPackageOpen = Array.from(document.querySelectorAll('#modalsContainer .modal-bg.act h2'))
-        .some(h => h.textContent.includes('Package Details'));
-      
-      if (isPackageOpen) {
-        // পুরনো মডাল সরিয়ে ফেলা
-        document.querySelectorAll('#modalsContainer .modal-bg.act').forEach(m => {
-          if (m.querySelector('h2')?.textContent.includes('Package Details')) m.remove();
-        });
-        // নতুন করে ওপেন করা যাতে আপডেট হওয়া ডাটা লোড হয়
-        setTimeout(() => {
-          if (typeof viewPackage === 'function') viewPackage(currentViewPackageId);
-        }, 300);
-      }
+    if (packageIdToRefresh && typeof viewPackage === 'function') {
+      document.querySelectorAll('#modalsContainer .modal-bg.act').forEach(modal => {
+        if (modal.querySelector('h2')?.textContent.includes('Package Details')) modal.remove();
+      });
+      await viewPackage(packageIdToRefresh);
     }
 
     if (typeof renderDashboard === 'function') renderDashboard();
@@ -1704,6 +1700,11 @@ function onItemAllocationChange() {
 /* ==================== SAVE VENDOR PAYMENT ==================== */
 async function saveVendorPayment() {
   clearAllErrors();
+  const activePackageModal = typeof currentViewPackageId !== 'undefined'
+    && currentViewPackageId
+    && Array.from(document.querySelectorAll('#modalsContainer .modal-bg.act h2'))
+      .some(heading => heading.textContent.includes('Package Details'));
+  const packageIdToRefresh = activePackageModal ? currentViewPackageId : null;
   const vendorId = parseInt($('vpVendorId').value);
   const amount = parseFloat($('vpAmount').value) || 0;
   const packageId = parseInt($('vpPackageId').value);
@@ -1756,7 +1757,9 @@ async function saveVendorPayment() {
     } else if (category === 'hotel' && !hotelKey) {
       totalCostForAllocation = pkg.vendorHotelCost || 0;
       STORE.vendors.forEach(v => (v.payments || []).forEach(pm => {
-        if (pm.packageId === pkg.id && pm.category === 'hotel' && String(v.id) === String(vendorId)) {
+        if (String(pm.packageId) === String(pkg.id)
+          && String(pm.category || '').toLowerCase() === 'hotel'
+          && String(v.id) === String(vendorId)) {
           alreadyPaidForAllocation += Number(pm.amount || 0);
         }
       }));
@@ -1773,7 +1776,9 @@ async function saveVendorPayment() {
       }[category];
       totalCostForAllocation = pkg[catCostField] || 0;
       STORE.vendors.forEach(v => (v.payments || []).forEach(pm => {
-        if (pm.packageId === pkg.id && pm.category === category && String(v.id) === String(vendorId)) {
+        if (String(pm.packageId) === String(pkg.id)
+          && String(pm.category || '').toLowerCase() === String(category || '').toLowerCase()
+          && String(v.id) === String(vendorId)) {
           alreadyPaidForAllocation += Number(pm.amount || 0);
         }
       }));
@@ -1843,19 +1848,11 @@ async function saveVendorPayment() {
     if (typeof renderReports === 'function') renderReports();
 
     /* Refresh Package Details modal if open */
-    if (typeof currentViewPackageId !== 'undefined' && currentViewPackageId) {
-      const isPackageOpen = Array.from(document.querySelectorAll('#modalsContainer .modal-bg.act h2'))
-        .some(h => h.textContent.includes('Package Details'));
-      if (isPackageOpen) {
-        document.querySelectorAll('#modalsContainer .modal-bg.act').forEach(m => {
-          if (m.querySelector('h2')?.textContent.includes('Package Details')) {
-            m.remove();
-          }
-        });
-        setTimeout(() => {
-          if (typeof viewPackage === 'function') viewPackage(currentViewPackageId);
-        }, 250);
-      }
+    if (packageIdToRefresh && typeof viewPackage === 'function') {
+      document.querySelectorAll('#modalsContainer .modal-bg.act').forEach(modal => {
+        if (modal.querySelector('h2')?.textContent.includes('Package Details')) modal.remove();
+      });
+      await viewPackage(packageIdToRefresh);
     }
 
     /* Refresh Vendor Details modal if open */

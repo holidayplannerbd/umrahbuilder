@@ -193,6 +193,22 @@ function duplicatePackage(id) {
 }
 
 /* ==================== VIEW PACKAGE MODAL ==================== */
+function getPackageVendorPaymentSummary(packageId) {
+  let totalPaid = 0;
+  const byCategory = {};
+  STORE.vendors.forEach(vendor => {
+    (vendor.payments || []).forEach(payment => {
+      if (String(payment.packageId) !== String(packageId)) return;
+      const amount = Number(payment.amount || 0);
+      if (!Number.isFinite(amount)) return;
+      totalPaid += amount;
+      const category = String(payment.category || '').trim().toLowerCase();
+      if (category) byCategory[category] = (byCategory[category] || 0) + amount;
+    });
+  });
+  return { totalPaid, byCategory };
+}
+
 async function viewPackage(id) {
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
@@ -444,17 +460,8 @@ async function viewPackage(id) {
     ).join('');
 
   /* Vendor payments */
-  let vendorPaidForPkg = 0;
-  const vendorPaymentsByCategory = {};
-  STORE.vendors.forEach(v => {
-    (v.payments || []).forEach(pm => {
-      if (pm.packageId === p.id) {
-        vendorPaidForPkg += (pm.amount || 0);
-        if (!vendorPaymentsByCategory[pm.category]) vendorPaymentsByCategory[pm.category] = 0;
-        vendorPaymentsByCategory[pm.category] += (pm.amount || 0);
-      }
-    });
-  });
+  const { totalPaid: vendorPaidForPkg, byCategory: vendorPaymentsByCategory } =
+    getPackageVendorPaymentSummary(p.id);
 
   /* Customer payments */
   const customerPaidForPkg = getPackagePaid(p);
@@ -561,7 +568,7 @@ async function viewPackage(id) {
 
       <div style="margin-top:14px;padding:14px;background:linear-gradient(135deg,var(--primary-bg),var(--card));border:2px solid var(--primary-light);border-radius:12px">
         <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:1.2px;color:var(--primary);margin-bottom:10px;display:flex;align-items:center;gap:6px">
-          📊 Total Summary
+          📊 Vendor Total Summary
         </div>
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center">
           <div>
@@ -575,6 +582,23 @@ async function viewPackage(id) {
           <div>
             <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Total Due</div>
             <div style="font-size:17px;font-weight:900;color:${totalDue > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(totalDue)}</div>
+          </div>
+        </div>
+        <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:1.2px;color:var(--primary);margin:18px 0 10px;display:flex;align-items:center;gap:6px">
+          👤 Customer Total Summary
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center">
+          <div>
+            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Total Sell</div>
+            <div style="font-size:17px;font-weight:900;color:var(--blue)">${fmt(p.grandTotal || 0)}</div>
+          </div>
+          <div>
+            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Customer Paid</div>
+            <div style="font-size:17px;font-weight:900;color:var(--green)">${fmt(customerPaidForPkg)}</div>
+          </div>
+          <div>
+            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Customer Due</div>
+            <div style="font-size:17px;font-weight:900;color:${customerDue > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(customerDue)}</div>
           </div>
         </div>
       </div>
