@@ -201,6 +201,12 @@ function chatbotBusinessTimestamp(value) {
   return Number.isFinite(timestamp) ? timestamp : null;
 }
 
+function chatbotPaymentHasPackage(payment) {
+  return payment.packageId !== undefined
+    && payment.packageId !== null
+    && String(payment.packageId).trim() !== '';
+}
+
 function chatbotBusinessMonth(offset) {
   const now = new Date();
   const start = new Date(now.getFullYear(), now.getMonth() + offset, 1);
@@ -212,7 +218,7 @@ function chatbotBusinessMonth(offset) {
   };
 }
 
-function chatbotBusinessPeriodMetrics(period, packages, activePackageIds, customers, toNumber) {
+function chatbotBusinessPeriodMetrics(period, packages, activePackageIds, customers, vendors, toNumber) {
   const packageDate = p => chatbotBusinessTimestamp(p.createdAt);
   const periodPackages = packages.filter(p => {
     const createdAt = packageDate(p);
@@ -233,12 +239,15 @@ function chatbotBusinessPeriodMetrics(period, packages, activePackageIds, custom
   }, 0);
 
   let customerCollected = 0;
+  let unallocatedCustomerCollected = 0;
   customers.forEach(customer => {
     (customer.payments || []).forEach(payment => {
       const createdAt = chatbotBusinessTimestamp(payment.createdAt);
-      if (activePackageIds.has(String(payment.packageId))
-        && createdAt !== null && createdAt >= period.start && createdAt < period.end) {
+      if (createdAt === null || createdAt < period.start || createdAt >= period.end) return;
+      if (activePackageIds.has(String(payment.packageId))) {
         customerCollected += Math.max(0, toNumber(payment.amount));
+      } else if (!chatbotPaymentHasPackage(payment)) {
+        unallocatedCustomerCollected += Math.max(0, toNumber(payment.amount));
       }
     });
   });
@@ -255,11 +264,28 @@ function chatbotBusinessPeriodMetrics(period, packages, activePackageIds, custom
     if (!advanceRecorded) customerCollected += advance;
   });
 
+  let vendorPaid = 0;
+  let unallocatedVendorPaid = 0;
+  vendors.forEach(vendor => {
+    (vendor.payments || []).forEach(payment => {
+      const createdAt = chatbotBusinessTimestamp(payment.createdAt);
+      if (createdAt === null || createdAt < period.start || createdAt >= period.end) return;
+      if (activePackageIds.has(String(payment.packageId))) {
+        vendorPaid += Math.max(0, toNumber(payment.amount));
+      } else if (!chatbotPaymentHasPackage(payment)) {
+        unallocatedVendorPaid += Math.max(0, toNumber(payment.amount));
+      }
+    });
+  });
+
   return {
     packageCount: periodPackages.length,
     packageValue,
     paidSales,
     customerCollected,
+    unallocatedCustomerCollected,
+    vendorPaid,
+    unallocatedVendorPaid,
     projectedProfit
   };
 }
@@ -291,10 +317,13 @@ function chatbotShowBusinessReport() {
   }, 0);
 
   let customerCollected = 0;
+  let unallocatedCustomerCollected = 0;
   customers.forEach(customer => {
     (customer.payments || []).forEach(payment => {
       if (activePackageIds.has(String(payment.packageId))) {
         customerCollected += Math.max(0, toNumber(payment.amount));
+      } else if (!chatbotPaymentHasPackage(payment)) {
+        unallocatedCustomerCollected += Math.max(0, toNumber(payment.amount));
       }
     });
   });
@@ -310,10 +339,13 @@ function chatbotShowBusinessReport() {
   });
 
   let vendorPaid = 0;
+  let unallocatedVendorPaid = 0;
   vendors.forEach(vendor => {
     (vendor.payments || []).forEach(payment => {
       if (activePackageIds.has(String(payment.packageId))) {
         vendorPaid += Math.max(0, toNumber(payment.amount));
+      } else if (!chatbotPaymentHasPackage(payment)) {
+        unallocatedVendorPaid += Math.max(0, toNumber(payment.amount));
       }
     });
   });
@@ -347,8 +379,8 @@ function chatbotShowBusinessReport() {
   const currentMonth = chatbotBusinessMonth(0);
   const previousMonth = chatbotBusinessMonth(-1);
   const activeIds = new Set(activePackageIds);
-  const currentMetrics = chatbotBusinessPeriodMetrics(currentMonth, packages, activeIds, customers, toNumber);
-  const previousMetrics = chatbotBusinessPeriodMetrics(previousMonth, packages, activeIds, customers, toNumber);
+  const currentMetrics = chatbotBusinessPeriodMetrics(currentMonth, packages, activeIds, customers, vendors, toNumber);
+  const previousMetrics = chatbotBusinessPeriodMetrics(previousMonth, packages, activeIds, customers, vendors, toNumber);
   const comparisonLine = (label, current, previous, isCurrency) => {
     const delta = current - previous;
     const format = value => isCurrency ? currency(value) : toNumber(value).toLocaleString();
@@ -453,6 +485,7 @@ function chatbotShowBusinessReport() {
         <div class="business-report-kpi featured"><span>Active package value</span><strong>${currency(packageValue)}</strong><small>${activePackages.length} active packages</small></div>
         <div class="business-report-kpi"><span>Paid-status sales</span><strong>${currency(paidSales)}</strong><small>Paid status only</small></div>
         <div class="business-report-kpi"><span>Customer collected</span><strong>${currency(customerCollected)}</strong><small>Linked active packages</small></div>
+        <div class="business-report-kpi"><span>Unallocated customer payments</span><strong>${currency(unallocatedCustomerCollected)}</strong><small>Not assigned to a package</small></div>
         <div class="business-report-kpi"><span>Estimated customer due</span><strong>${currency(customerDue)}</strong><small>Current outstanding</small></div>
       </div>
     </div>
@@ -460,7 +493,8 @@ function chatbotShowBusinessReport() {
       <div class="business-report-section-title">💼 Cost &amp; profit</div>
       <div class="business-report-kpis">
         <div class="business-report-kpi"><span>Vendor cost</span><strong>${currency(vendorCost)}</strong><small>Active packages</small></div>
-        <div class="business-report-kpi"><span>Vendor paid</span><strong>${currency(vendorPaid)}</strong><small>Linked payments</small></div>
+        <div class="business-report-kpi"><span>Vendor paid</span><strong>${currency(vendorPaid)}</strong><small>Linked active packages</small></div>
+        <div class="business-report-kpi"><span>Unallocated vendor payments</span><strong>${currency(unallocatedVendorPaid)}</strong><small>Not assigned to a package</small></div>
         <div class="business-report-kpi"><span>Estimated vendor due</span><strong>${currency(vendorDue)}</strong><small>Current outstanding</small></div>
         <div class="business-report-kpi profit"><span>Projected net profit</span><strong>${currency(projectedProfit)}</strong><small>${profitMargin.toFixed(1)}% margin</small></div>
       </div>
@@ -476,7 +510,10 @@ function chatbotShowBusinessReport() {
     ${comparisonLine('Packages created', currentMetrics.packageCount, previousMetrics.packageCount, false)}
     ${comparisonLine('Active package value', currentMetrics.packageValue, previousMetrics.packageValue, true)}
     ${comparisonLine('Paid-status package value', currentMetrics.paidSales, previousMetrics.paidSales, true)}
-    ${comparisonLine('Customer collections', currentMetrics.customerCollected, previousMetrics.customerCollected, true)}
+    ${comparisonLine('Customer collections (linked)', currentMetrics.customerCollected, previousMetrics.customerCollected, true)}
+    ${comparisonLine('Unallocated customer payments', currentMetrics.unallocatedCustomerCollected, previousMetrics.unallocatedCustomerCollected, true)}
+    ${comparisonLine('Vendor payments (linked)', currentMetrics.vendorPaid, previousMetrics.vendorPaid, true)}
+    ${comparisonLine('Unallocated vendor payments', currentMetrics.unallocatedVendorPaid, previousMetrics.unallocatedVendorPaid, true)}
     ${comparisonLine('Projected profit', currentMetrics.projectedProfit, previousMetrics.projectedProfit, true)}
       </div>
     </div>
@@ -486,7 +523,7 @@ function chatbotShowBusinessReport() {
     </div>
     <details class="business-report-method">
       <summary>How these numbers are calculated</summary>
-      <p>Cancelled packages বাদ। Collection ও vendor paid-এ active package-এর linked payments ধরা হয়েছে; unrecorded advance একবার যোগ করা হয়। Monthly package value/profit package creation month অনুযায়ী, আর collection payment creation date অনুযায়ী; date না থাকা record monthly comparison-এ বাদ। Paid-status value বর্তমান status-ভিত্তিক; status history না থাকায় payment conversion date নয়। Projected profit থেকে vendor cost, VAT ও service fee বাদ; refund অন্তর্ভুক্ত নয়।</p>
+      <p>Cancelled packages বাদ। Customer collection ও vendor paid-এ active package-এর linked payments ধরা হয়েছে; packageId ছাড়া payments আলাদা unallocated totals-এ দেখানো হয় এবং active-package due-তে বরাদ্দ করা হয় না। Unrecorded advance একবার যোগ করা হয়। Monthly payments payment creation date অনুযায়ী; date না থাকা record monthly comparison-এ বাদ। Paid-status value বর্তমান status-ভিত্তিক; status history না থাকায় payment conversion date নয়। Projected profit থেকে vendor cost, VAT ও service fee বাদ; refund অন্তর্ভুক্ত নয়।</p>
     </details>
   </div>`);
 }

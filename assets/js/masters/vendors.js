@@ -978,7 +978,7 @@ function ensurePaymentPackageSelector() {
   const wrap = document.createElement('div');
   wrap.className = 'field payment-package-field';
   wrap.id = 'payPackageSelectWrap';
-  wrap.innerHTML = '<label>Payment For Package</label><select id="payPackageSelect" onchange="onPaymentPackageChange(this.value)"><option value="">General customer payment</option></select>';
+  wrap.innerHTML = '<label>Payment For Package</label><select id="payPackageSelect" onchange="onPaymentPackageChange(this.value)"><option value="">Select a package</option></select><div class="err-msg">Choose a package for this payment</div>';
   target.insertAdjacentElement('afterend', wrap);
 }
 
@@ -987,7 +987,10 @@ function refreshPaymentPackageOptions(customerId, selectedId = null) {
   if (!select) return;
   const c = STORE.customers.find(x => x.id === customerId);
   const pkgs = c ? getCustomerPackages(c) : [];
-  select.innerHTML = '<option value="">General customer payment</option>' +
+  select.required = true;
+  const label = select.closest('.field')?.querySelector('label');
+  if (label) label.innerHTML = 'Payment For Package <span class="req">*</span>';
+  select.innerHTML = '<option value="">Select a package</option>' +
     pkgs.map(p => `<option value="${p.id}">${esc(p.name || 'Untitled')} · ${esc(p.refNo || '')} · ${fmt(p.grandTotal)}</option>`).join('');
   const value = selectedId || (pkgs.length === 1 ? pkgs[0].id : '');
   select.value = value ? String(value) : '';
@@ -998,6 +1001,9 @@ function refreshPaymentPackageOptions(customerId, selectedId = null) {
 function refreshVendorPaymentPackageOptions(vendorId, selectedId = null) {
   const select = $('payPackageSelect');
   if (!select) return;
+  select.required = false;
+  const label = select.closest('.field')?.querySelector('label');
+  if (label) label.textContent = 'Payment For Package (Optional)';
   const category = $('payVendorCategory')?.value || '';
   const vendor = STORE.vendors.find(item => String(item.id) === String(vendorId));
   const packageMatches = [];
@@ -1154,6 +1160,7 @@ async function savePaymentTransaction(targetType, targetId, packageId, amount, p
   if (!db || typeof runTransaction !== 'function' || typeof doc !== 'function') {
     throw new Error('Secure payment transaction is unavailable. Reload the app and try again.');
   }
+  const paymentEntries = Array.isArray(payment) ? payment : [payment];
 
   const storeName = targetType === 'customer' ? STORES.customers : STORES.vendors;
   const targetRef = doc(db, storeName, String(targetId));
@@ -1166,6 +1173,12 @@ async function savePaymentTransaction(targetType, targetId, packageId, amount, p
     const item = { ...targetData, id: targetData.id || targetId };
 
     if (targetType === 'customer') {
+      if (!Array.isArray(payment)
+        && (!Number.isFinite(packageId)
+          || String(paymentEntries[0]?.packageId) !== String(packageId))) {
+        throw new Error('Choose a package for this payment.');
+      }
+
       const packageRefs = getCustomerPackages(item).map(pkg =>
         doc(db, STORES.packages, String(pkg.id))
       );
@@ -1181,30 +1194,79 @@ async function savePaymentTransaction(targetType, targetId, packageId, amount, p
           || (pkg.customerPhone && item.phone && pkg.customerPhone === item.phone)
         );
 
-      const customerDue = getCustomerTotalsForPackages(item, currentPackages).due;
-      let allowedAmount = customerDue;
+      const replaceGroups = new Set(paymentEntries.map(entry => entry.invoicePaymentId).filter(Boolean));
+      const replaceIds = new Set(paymentEntries.map(entry => entry.id));
+      const existingPayments = item.payments || [];
+      const validationPayments = existingPayments.filter(entry =>
+        !replaceIds.has(entry.id) && !replaceGroups.has(entry.invoicePaymentId)
+      );
+      const validationItem = {
+        ...item,
+        payments: [
+          ...validationPayments,
+          ...paymentEntries.filter(entry => entry.isInvoiceOpeningBalance)
+        ]
+      };
+      const allocations = paymentEntries.filter(entry => !entry.isInvoiceOpeningBalance);
+      if (!Number.isFinite(amount) || amount <= 0
+        || Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7
+        || !allocations.length
+        || allocations.some(entry =>
+          entry.packageId === null
+          || entry.packageId === undefined
+          || entry.packageId === ''
+          || !Number.isFinite(Number(entry.packageId))
+          || !Number.isFinite(Number(entry.amount))
+          || Number(entry.amount) <= 0
+          || Math.abs(Number(entry.amount) * 100 - Math.round(Number(entry.amount) * 100)) > 1e-7
+        )) {
+        throw new Error('Choose a package and enter a valid allocation for this payment.');
+      }
 
-      if (packageId !== null) {
-        const selectedPackage = currentPackages.find(pkg => String(pkg.id) === String(packageId));
+      const allocatedTotal = allocations.reduce((sum, entry) => sum + Number(entry.amount), 0);
+      if (Math.round(allocatedTotal * 100) !== Math.round(amount * 100)) {
+        throw new Error('Package allocations must add up to the payment amount.');
+      }
+
+      const customerDue = getCustomerTotalsForPackages(validationItem, currentPackages).due;
+      if (Math.round(amount * 100) > Math.round(customerDue * 100)) {
+        throw new Error(`Payment exceeds the current due of ${fmt(customerDue)}.`);
+      }
+
+      const allocatedByPackage = new Map();
+      allocations.forEach(entry => {
+        const key = String(entry.packageId);
+        allocatedByPackage.set(key, (allocatedByPackage.get(key) || 0) + Number(entry.amount));
+      });
+      allocatedByPackage.forEach((allocatedAmount, id) => {
+        const selectedPackage = currentPackages.find(pkg => String(pkg.id) === id);
         if (!selectedPackage) {
           throw new Error('Selected package is no longer linked to this customer. Refresh and try again.');
         }
-
         const packageDue = Math.max(
           0,
-          Number(selectedPackage.grandTotal || 0) - getPackagePaidForCustomer(selectedPackage, item)
+          Number(selectedPackage.grandTotal || 0)
+            - getPackagePaidForCustomer(selectedPackage, validationItem)
         );
-        allowedAmount = Math.min(customerDue, packageDue);
-      }
+        if (Math.round(allocatedAmount * 100) > Math.round(packageDue * 100)) {
+          throw new Error(`Allocation exceeds the current due for ${selectedPackage.name || 'the selected package'}.`);
+        }
+      });
 
-      if (Math.round(amount * 100) > Math.round(allowedAmount * 100)) {
-        throw new Error(`Payment exceeds the current due of ${fmt(allowedAmount)}.`);
-      }
     }
 
+    const replaceGroups = new Set(paymentEntries.map(entry => entry.invoicePaymentId).filter(Boolean));
+    const updatedPayments = (item.payments || []).filter(entry =>
+      !replaceGroups.has(entry.invoicePaymentId)
+    );
+    paymentEntries.forEach(entry => {
+      const existingIndex = updatedPayments.findIndex(existing => existing.id === entry.id);
+      if (existingIndex >= 0) updatedPayments[existingIndex] = entry;
+      else updatedPayments.push(entry);
+    });
     const updatedItem = {
       ...item,
-      payments: [...(item.payments || []), payment],
+      payments: updatedPayments,
       updatedAt: Date.now()
     };
     transaction.set(targetRef, updatedItem);
@@ -1232,6 +1294,10 @@ async function savePayment() {
   const storeName = targetType === 'customer' ? STORES.customers : STORES.vendors;
   if (!['customer', 'vendor'].includes(targetType) || !Number.isFinite(targetId)) {
     toast('Invalid payment target. Close this form and try again.', 'error');
+    return;
+  }
+  if (targetType === 'customer' && !Number.isFinite(packageId)) {
+    setError('payPackageSelect', 'Choose a package for this payment');
     return;
   }
 
@@ -1335,17 +1401,36 @@ async function savePayment() {
 }
 
 async function deletePayment(customerId, paymentId) {
-  confirmDelete('Delete this payment?', async () => {
+  const selectedPayment = STORE.customers
+    .find(customer => customer.id === customerId)
+    ?.payments?.find(payment => payment.id === paymentId);
+  const invoicePaymentId = selectedPayment?.invoicePaymentId;
+  const invoiceId = selectedPayment?.invoiceId;
+  const confirmMessage = invoicePaymentId
+    ? 'Delete this invoice payment and all package allocations?'
+    : 'Delete this payment?';
+
+  confirmDelete(confirmMessage, async () => {
     const c = STORE.customers.find(x => x.id === customerId);
     if (!c) return;
-    c.payments = (c.payments || []).filter(p => p.id !== paymentId);
+    c.payments = (c.payments || []).filter(p =>
+      invoicePaymentId ? p.invoicePaymentId !== invoicePaymentId : p.id !== paymentId
+    );
     await dbSave(STORES.customers, c);
     STORE.customers = await dbGetAll(STORES.customers);
+    let invoiceSyncWarning = '';
+    if (invoiceId && typeof refreshInvoicePaymentTotals === 'function') {
+      try {
+        await refreshInvoicePaymentTotals(customerId, invoiceId);
+      } catch (error) {
+        invoiceSyncWarning = `Payment deleted, but invoice totals could not be refreshed: ${error.message}`;
+      }
+    }
     viewCustomer(customerId);
     renderCustomersTable();
     if (typeof renderDashboard === 'function') renderDashboard();
     if (typeof renderAnalytics === 'function') renderAnalytics();
-    toast('Payment deleted', 'warning');
+    toast(invoiceSyncWarning || 'Payment deleted', invoiceSyncWarning ? 'error' : 'warning');
   });
 }
 

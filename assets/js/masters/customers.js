@@ -186,7 +186,13 @@ function viewCustomer(id) {
       <div class="payment-row">
         <div class="info">
           <div style="font-weight:700">${esc(pm.method || 'Cash')}${pm.reference ? ' · ' + esc(pm.reference) : ''}</div>
-          <div class="date">${esc(pm.date) || '—'}</div>
+          <div class="date">${esc(pm.date) || '—'} · ${
+            pm.packageId
+              ? `Package: ${esc(STORE.packages.find(pkg => String(pkg.id) === String(pm.packageId))?.name || 'Package')}`
+              : pm.invoiceId
+                ? 'Invoice payment (unallocated)'
+                : 'General payment (unallocated)'
+          }</div>
         </div>
         <div class="amt">+ ${fmt(pm.amount)}</div>
         <button class="btn btn-xs btn-ghost" onclick="event.stopPropagation();deletePayment(${c.id}, '${pm.id}')">✕</button>

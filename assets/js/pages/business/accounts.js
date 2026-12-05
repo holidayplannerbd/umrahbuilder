@@ -1035,7 +1035,9 @@ function getInvoiceCustomerPackages(customer) {
 function getInvoiceCustomerPaid(customer, packages, ignoredPaymentId = '') {
   const payments = customer?.payments || [];
   const ledgerPaid = payments.reduce((sum, payment) =>
-    payment.id === ignoredPaymentId ? sum : sum + Math.max(0, Number(payment.amount || 0)), 0);
+    payment.id === ignoredPaymentId || payment.invoicePaymentId === ignoredPaymentId
+      ? sum
+      : sum + Math.max(0, Number(payment.amount || 0)), 0);
   const unrecordedAdvances = packages.reduce((sum, pkg) => {
     const advance = Math.max(0, Number(pkg.advanceAmount || 0));
     const recorded = payments.some(payment =>
@@ -1044,6 +1046,111 @@ function getInvoiceCustomerPaid(customer, packages, ignoredPaymentId = '') {
     return sum + (recorded ? 0 : advance);
   }, 0);
   return ledgerPaid + unrecordedAdvances;
+}
+
+async function refreshInvoicePaymentTotals(customerId, invoiceId) {
+  if (!invoiceId) return;
+  await loadDocs();
+  const index = docsCache.findIndex(record => String(record.id) === String(invoiceId));
+  if (index < 0 || !docsCache[index].invoiceData) {
+    throw new Error('The related invoice could not be found.');
+  }
+
+  const customer = (STORE.customers || []).find(item => String(item.id) === String(customerId));
+  const packages = customer ? getInvoiceCustomerPackages(customer) : [];
+  const paid = customer ? getInvoiceCustomerPaid(customer, packages) : 0;
+  const record = docsCache[index];
+  const invoiceData = {
+    ...record.invoiceData,
+    paid,
+    due: Math.max(0, Number(record.invoiceData.total || 0) - paid)
+  };
+  docsCache = docsCache.map((item, itemIndex) =>
+    itemIndex === index
+      ? { ...item, invoiceData, updatedAt: Date.now() }
+      : item
+  );
+  await saveDocs();
+}
+
+function getInvoicePaymentAllocations() {
+  return [...document.querySelectorAll('#invoicePackageAllocationList [data-package-id]')]
+    .map(input => ({
+      packageId: input.getAttribute('data-package-id'),
+      amount: Number(input.value || 0)
+    }))
+    .filter(allocation => allocation.amount > 0);
+}
+
+function getInvoicePaymentAllocationError(paidNow, customer, packages, ignoredPaymentId = '') {
+  if (paidNow <= 0) return '';
+  if (!Number.isFinite(paidNow) || Math.abs(paidNow * 100 - Math.round(paidNow * 100)) > 1e-7) {
+    return 'Enter a valid payment amount with up to two decimal places.';
+  }
+  if (!customer || !packages.length) return 'This customer has no package to allocate the payment to.';
+
+  const allocations = getInvoicePaymentAllocations();
+  const allocatedTotal = allocations.reduce((sum, allocation) => sum + allocation.amount, 0);
+  if (Math.round(allocatedTotal * 100) !== Math.round(paidNow * 100)) {
+    return 'Package allocations must add up to the payment amount.';
+  }
+
+  const validationCustomer = ignoredPaymentId
+    ? {
+      ...customer,
+      payments: (customer.payments || []).filter(payment =>
+        payment.id !== ignoredPaymentId && payment.invoicePaymentId !== ignoredPaymentId
+      )
+    }
+    : customer;
+  const customerDue = getCustomerTotalsForPackages(
+    validationCustomer,
+    getCustomerPackages(validationCustomer)
+  ).due;
+  if (Math.round(paidNow * 100) > Math.round(customerDue * 100)) {
+    return `Payment exceeds the customer package due of ${fmt(customerDue)}.`;
+  }
+
+  for (const allocation of allocations) {
+    if (Math.abs(allocation.amount * 100 - Math.round(allocation.amount * 100)) > 1e-7) {
+      return 'Package allocations must use up to two decimal places.';
+    }
+    const pkg = packages.find(item => String(item.id) === String(allocation.packageId));
+    if (!pkg) return 'A selected package is no longer linked to this customer.';
+    const packageDue = Math.max(
+      0,
+      Number(pkg.grandTotal || 0) - getPackagePaidForCustomer(pkg, validationCustomer)
+    );
+    if (Math.round(allocation.amount * 100) > Math.round(packageDue * 100)) {
+      return `Allocation exceeds the due for ${pkg.name || 'a selected package'}.`;
+    }
+  }
+  return '';
+}
+
+function renderInvoicePaymentAllocations() {
+  const wrap = $('invoicePackageAllocations');
+  const list = $('invoicePackageAllocationList');
+  if (!wrap || !list) return;
+
+  const customer = (STORE.customers || []).find(item =>
+    String(item.id) === String(invoiceCustomerState.customerId)
+  );
+  const packages = customer ? getInvoiceCustomerPackages(customer) : [];
+  if (!customer || !packages.length) {
+    wrap.style.display = 'none';
+    list.innerHTML = '';
+    return;
+  }
+
+  list.innerHTML = packages.map(pkg => {
+    const due = Math.max(0, Number(pkg.grandTotal || 0) - getPackagePaidForCustomer(pkg, customer));
+    return `<div style="display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--border)">
+      <div><div style="font-weight:700">${esc(pkg.name || 'Package')}</div><div class="date">${esc(pkg.refNo || '')} · Due ${fmt(due)}</div></div>
+      <input type="number" min="0" max="${due}" step="0.01" value="0" data-package-id="${escapeAttr(pkg.id)}" aria-label="Payment allocation for ${escapeAttr(pkg.name || 'package')}" oninput="updateInvoiceSummary()">
+    </div>`;
+  }).join('');
+  wrap.style.display = 'block';
 }
 
 function getInvoicePackageItemNames(items, category) {
@@ -1146,6 +1253,25 @@ function updateInvoiceSummary() {
   $('invDueBefore').textContent = fmt(dueBefore);
   $('invDueAfter').textContent = fmt(Math.max(0, dueBefore - paidNow));
   $('invPackageServices').textContent = invoiceCustomerState.services || '';
+
+  const allocationStatus = $('invoicePackageAllocationStatus');
+  if (allocationStatus) {
+    const customer = (STORE.customers || []).find(item =>
+      String(item.id) === String(invoiceCustomerState.customerId)
+    );
+    const packages = customer ? getInvoiceCustomerPackages(customer) : [];
+    const allocationError = getInvoicePaymentAllocationError(
+      paidNow,
+      customer,
+      packages,
+      $('invPaymentId')?.value || ''
+    );
+    const allocatedTotal = getInvoicePaymentAllocations()
+      .reduce((sum, allocation) => sum + allocation.amount, 0);
+    allocationStatus.textContent = allocationError
+      || (paidNow > 0 ? `Allocated ${fmt(allocatedTotal)} of ${fmt(paidNow)}.` : 'Enter an allocation for each package receiving this payment.');
+    allocationStatus.style.color = allocationError ? 'var(--red)' : 'var(--text-2)';
+  }
 }
 
 function loadInvoiceCustomer(custId, populateRows = true) {
@@ -1154,6 +1280,7 @@ function loadInvoiceCustomer(custId, populateRows = true) {
     invoiceCustomerState = { customerId: '', packageIds: [], paid: 0 };
     $('invPackageIds').value = '';
     $('invoiceCustomerSummary').style.display = 'none';
+    renderInvoicePaymentAllocations();
     return;
   }
 
@@ -1171,6 +1298,7 @@ function loadInvoiceCustomer(custId, populateRows = true) {
   };
   $('invPackageIds').value = JSON.stringify(invoiceCustomerState.packageIds);
   $('invCustomerName').value = customer.customerName || '';
+  renderInvoicePaymentAllocations();
 
   if (populateRows) {
     $('invoiceItemsList').innerHTML = '';
@@ -1232,6 +1360,7 @@ function openCreateInvoiceModal(existing) {
   else {
     invoiceCustomerState = { customerId: '', packageIds: [], paid: 0 };
     $('invPackageIds').value = '';
+    renderInvoicePaymentAllocations();
     updateInvoiceSummary();
   }
 
@@ -1255,6 +1384,7 @@ function onInvoiceCustomerChange(custId) {
     invoiceRowCounter = 0;
     addInvoiceItemRow('flight');
     $('invoiceCustomerSummary').style.display = 'none';
+    renderInvoicePaymentAllocations();
   }
 }
 
@@ -1397,17 +1527,20 @@ async function saveAndPrintInvoice() {
 
     const packages = customer ? getInvoiceCustomerPackages(customer) : [];
     const payments = customer?.payments || [];
-    const alreadySavedPayment = payments.find(payment => payment.id === paymentId);
+    const alreadySavedPayments = payments.filter(payment =>
+      payment.id === paymentId || payment.invoicePaymentId === paymentId
+    );
+    const alreadySavedPayment = alreadySavedPayments[0] || null;
     let paidBefore = customer ? getInvoiceCustomerPaid(customer, packages, paymentId) : 0;
     let ledgerChanged = false;
+    let legacyPaymentToAdd = null;
     if (customer && existing?.invoiceData?.paymentTrackingVersion !== 2) {
       const legacyPaid = Math.max(0, Number(existing?.invoiceData?.paid) || 0);
       const legacyPaymentId = `invlegacy_${recordId}`;
       const hasLegacyPayment = payments.some(payment => payment.id === legacyPaymentId);
       const legacyDifference = Math.max(0, legacyPaid - paidBefore);
       if (legacyDifference > 0.01 && !hasLegacyPayment) {
-        if (!customer.payments) customer.payments = [];
-        customer.payments.push({
+        legacyPaymentToAdd = {
           id: legacyPaymentId,
           amount: legacyDifference,
           date: existing.invoiceData.date || today(),
@@ -1419,41 +1552,60 @@ async function saveAndPrintInvoice() {
           isAdvance: false,
           isInvoiceOpeningBalance: true,
           createdAt: existing.createdAt || Date.now()
-        });
+        };
         paidBefore += legacyDifference;
         ledgerChanged = true;
       }
     }
     const dueBefore = Math.max(0, total - paidBefore);
-    if (paidNow > dueBefore + 0.01) {
+    if (Math.round(paidNow * 100) > Math.round(dueBefore * 100)) {
       throw new Error(`Payment exceeds the current due of ${fmt(dueBefore)}.`);
     }
 
-    let paid = paidBefore;
+    const allocations = paidNow > 0 ? getInvoicePaymentAllocations() : [];
     if (paidNow > 0) {
-      if (!customer.payments) customer.payments = [];
-      const payment = {
-        ...(alreadySavedPayment || {}),
-        id: paymentId,
-        amount: paidNow,
-        date: today(),
-        method: $('invPaymentMethod')?.value || 'Cash',
-        reference: invoiceNo,
-        notes: `Invoice ${invoiceNo}`,
-        invoiceId: recordId,
-        packageId: null,
-        isAdvance: false,
-        createdAt: alreadySavedPayment?.createdAt || Date.now()
-      };
-      const paymentIndex = customer.payments.findIndex(item => item.id === paymentId);
-      if (paymentIndex >= 0) customer.payments[paymentIndex] = payment;
-      else customer.payments.push(payment);
-      customer.updatedAt = Date.now();
-      ledgerChanged = true;
+      const allocationCustomer = legacyPaymentToAdd
+        ? { ...customer, payments: [...payments, legacyPaymentToAdd] }
+        : customer;
+      const allocationError = getInvoicePaymentAllocationError(
+        paidNow,
+        allocationCustomer,
+        packages,
+        paymentId
+      );
+      if (allocationError) throw new Error(allocationError);
     }
+
+    let paid = paidBefore;
+    if (paidNow > 0) ledgerChanged = true;
     if (ledgerChanged) {
-      customer.updatedAt = Date.now();
-      await dbSave(STORES.customers, customer);
+      if (paidNow > 0) {
+        const paymentEntries = allocations.map(allocation => {
+          const pkg = packages.find(item => String(item.id) === String(allocation.packageId));
+          if (!pkg) throw new Error('A selected package is no longer linked to this customer.');
+          return {
+            id: `${paymentId}_pkg_${String(pkg.id)}`,
+            invoicePaymentId: paymentId,
+            amount: allocation.amount,
+            date: today(),
+            method: $('invPaymentMethod')?.value || 'Cash',
+            reference: invoiceNo,
+            notes: `Invoice ${invoiceNo}`,
+            invoiceId: recordId,
+            packageId: pkg.id,
+            isAdvance: false,
+            createdAt: alreadySavedPayment?.createdAt || Date.now()
+          };
+        });
+        if (legacyPaymentToAdd) paymentEntries.unshift(legacyPaymentToAdd);
+        await savePaymentTransaction('customer', customer.id, null, paidNow, paymentEntries);
+      } else {
+        await dbSave(STORES.customers, {
+          ...customer,
+          payments: [...payments, legacyPaymentToAdd],
+          updatedAt: Date.now()
+        });
+      }
       paymentSaved = true;
       STORE.customers = await dbGetAll(STORES.customers);
       const savedCustomer = STORE.customers.find(c => String(c.id) === String(customerId));
@@ -1505,11 +1657,17 @@ async function saveAndPrintInvoice() {
     $('invId').value = record.id;
     $('invPaymentId').value = '';
     $('invPaid').value = '';
+    document.querySelectorAll('#invoicePackageAllocationList [data-package-id]')
+      .forEach(input => { input.value = '0'; });
     if (customer) {
       const savedCustomer = STORE.customers.find(c => String(c.id) === String(customerId));
       invoiceCustomerState.paid = savedCustomer ? getInvoiceCustomerPaid(savedCustomer, packages) : paid;
       updateInvoiceSummary();
     }
+    if (typeof renderCustomersTable === 'function') renderCustomersTable();
+    if (typeof renderDashboard === 'function') renderDashboard();
+    if (typeof renderAnalytics === 'function') renderAnalytics();
+    if (typeof renderAccounts === 'function') await renderAccounts();
     hideLoading();
     toast(existing ? '✅ Invoice updated in Documents' : '✅ Invoice saved to Documents → Customer Bill');
     if (document.getElementById('docList') && typeof renderDocuments === 'function') renderDocuments();
