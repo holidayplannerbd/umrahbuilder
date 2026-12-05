@@ -34,6 +34,49 @@ function getVendorBillTotal(vendorId) {
   return total;
 }
 
+function getReportsDate(value) {
+  if (value === undefined || value === null || value === '') return '';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value)) {
+    return value.slice(0, 10);
+  }
+  if (value && typeof value.toDate === 'function') value = value.toDate();
+  else if (value && Number.isFinite(value.seconds)) value = value.seconds * 1000;
+  if (typeof value === 'number' && value < 1e12) value *= 1000;
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? new Date(timestamp).toISOString().slice(0, 10) : '';
+}
+
+function getReportsCustomerCollections(from, to) {
+  const isInRange = date => {
+    if (!from && !to) return true;
+    if (!date) return false;
+    return (!from || date >= from) && (!to || date <= to);
+  };
+
+  let total = 0;
+  STORE.customers.forEach(customer => {
+    (customer.payments || []).forEach(payment => {
+      const paymentDate = getReportsDate(payment.date || payment.createdAt);
+      if (isInRange(paymentDate)) {
+        total += Math.max(0, Number(payment.amount || 0));
+      }
+    });
+  });
+
+  STORE.packages.forEach(pkg => {
+    const advance = getPackageAdvance(pkg);
+    if (advance <= 0) return;
+    const alreadyRecorded = STORE.customers.some(customer =>
+      (customer.payments || []).some(payment =>
+        String(payment.packageId) === String(pkg.id) && payment.isAdvance
+      )
+    );
+    if (!alreadyRecorded && isInRange(getReportsDate(pkg.createdAt))) total += advance;
+  });
+
+  return total;
+}
+
 /* ==================== MAIN RENDER ==================== */
 function renderReports() {
   const from = document.getElementById('repDateFrom')?.value;
@@ -59,6 +102,9 @@ function renderReports() {
 
   el = document.getElementById('repRevenue');
   if (el) el.textContent = fmt(revenue);
+
+  el = document.getElementById('repCustomerPaid');
+  if (el) el.textContent = fmt(getReportsCustomerCollections(from, to));
 
   el = document.getElementById('repVendorCost');
   if (el) el.textContent = fmt(vCost);

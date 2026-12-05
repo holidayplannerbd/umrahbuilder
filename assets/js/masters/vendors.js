@@ -1390,7 +1390,7 @@ async function savePayment() {
     if (typeof renderDashboard === 'function') renderDashboard();
     if (typeof renderAnalytics === 'function') renderAnalytics();
     if (typeof renderAccounts === 'function') await renderAccounts();
-    if (targetType === 'vendor' && typeof renderReports === 'function') renderReports();
+    if (typeof renderReports === 'function') renderReports();
     
     toast('✅ Payment saved');
     if (receiptWarning) toast(receiptWarning, 'error');

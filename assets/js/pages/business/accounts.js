@@ -41,6 +41,14 @@ function getAccountsPeriodPackageIds(packages = getAccountsPeriodPackages()) {
 
 function isAccountsPeriodPayment(payment, packageIds) {
   if (!accountsResetAt) return true;
+  if (isAccountsPeriodPackagePayment(payment, packageIds)) return true;
+  if (payment.packageId === undefined || payment.packageId === null) return false;
+  const createdAt = accountsTimestamp(payment.createdAt);
+  return createdAt !== null && createdAt >= accountsResetAt;
+}
+
+function isAccountsPeriodPackagePayment(payment, packageIds) {
+  if (!accountsResetAt) return true;
   return payment.packageId !== undefined
     && payment.packageId !== null
     && packageIds.has(String(payment.packageId));
@@ -100,10 +108,15 @@ function calcAccountsTotals() {
   });
 
   let customerPaid = 0;
+  let customerPaidForPeriodPackages = 0;
   STORE.customers.forEach(c => {
     (c.payments || []).forEach(pm => {
       if (isAccountsPeriodPayment(pm, packageIds)) {
-        customerPaid += Math.max(0, Number(pm.amount || 0));
+        const amount = Math.max(0, Number(pm.amount || 0));
+        customerPaid += amount;
+        if (isAccountsPeriodPackagePayment(pm, packageIds)) {
+          customerPaidForPeriodPackages += amount;
+        }
       }
     });
   });
@@ -118,14 +131,22 @@ function calcAccountsTotals() {
           && String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
       });
     });
-    if (!recorded) customerPaid += adv;
+    if (!recorded) {
+      customerPaid += adv;
+      customerPaidForPeriodPackages += adv;
+    }
   });
 
   let vendorPaid = 0;
+  let vendorPaidForPeriodPackages = 0;
   STORE.vendors.forEach(v => {
     (v.payments || []).forEach(pm => {
       if (isAccountsPeriodPayment(pm, packageIds)) {
-        vendorPaid += Math.max(0, Number(pm.amount || 0));
+        const amount = Math.max(0, Number(pm.amount || 0));
+        vendorPaid += amount;
+        if (isAccountsPeriodPackagePayment(pm, packageIds)) {
+          vendorPaidForPeriodPackages += amount;
+        }
       }
     });
   });
@@ -135,8 +156,8 @@ function calcAccountsTotals() {
     totalRefund += Math.max(0, Number(r.amount || 0));
   });
 
-  const customerDue = Math.max(0, totalSale - customerPaid);
-  const vendorDue = Math.max(0, vendorBill - vendorPaid);
+  const customerDue = Math.max(0, totalSale - customerPaidForPeriodPackages);
+  const vendorDue = Math.max(0, vendorBill - vendorPaidForPeriodPackages);
   const cashInHand = customerPaid - vendorPaid - totalRefund;
   const netProfit = totalSale - totalVendorCost - totalRefund;
   const profitMargin = totalSale > 0 ? (netProfit / totalSale) * 100 : 0;
@@ -177,7 +198,7 @@ async function renderAccounts() {
   const periodLabel = document.getElementById('accountsPeriodLabel');
   if (periodLabel) {
     periodLabel.textContent = accountsResetAt
-      ? `New period since ${new Date(accountsResetAt).toLocaleDateString()} · previous data archived`
+      ? `New period since ${new Date(accountsResetAt).toLocaleDateString()} · old package bills archived; new receipts included`
       : 'Real-time financial summary';
   }
 
@@ -192,7 +213,7 @@ async function resetAccountsPeriod() {
     toast('Only an admin can reset the Accounts period.', 'error');
     return;
   }
-  if (!confirm('Start a new Accounts period? Previous records will be kept, but only packages created after the reset and their linked activity will count here.')) return;
+  if (!confirm('Start a new Accounts period? Previous records will be kept. New-period bills include packages created after reset; payments recorded after reset on older packages count as receipts, while their old bills remain archived.')) return;
   if (prompt('Type RESET to start the new Accounts period.') !== 'RESET') {
     toast('Reset cancelled.', 'warning');
     return;
@@ -245,7 +266,7 @@ function renderAccountsCustomerDue() {
                     (c.customerPhone && cu.phone === c.customerPhone);
       if (!match) return;
       (cu.payments || []).forEach(pm => {
-        if (isAccountsPeriodPayment(pm, packageIds)) {
+        if (isAccountsPeriodPackagePayment(pm, packageIds)) {
           paid += Math.max(0, Number(pm.amount || 0));
         }
       });
@@ -333,7 +354,7 @@ function renderAccountsVendorDue() {
   STORE.vendors.forEach(v => {
     let paid = 0;
     (v.payments || []).forEach(pm => {
-      if (isAccountsPeriodPayment(pm, packageIds)) paid += Number(pm.amount || 0);
+      if (isAccountsPeriodPackagePayment(pm, packageIds)) paid += Number(pm.amount || 0);
     });
     const bill = vendorBillMap[String(v.id)] || 0;
     const due = Math.max(0, bill - paid);
