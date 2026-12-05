@@ -209,7 +209,7 @@ function accChatCustomerDue() {
         STORE.customers.forEach(cu => {
           if (recorded) return;
           (cu.payments || []).forEach(pm => {
-            if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+            if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
           });
         });
         if (!recorded) paid += adv;
@@ -449,7 +449,7 @@ function accChatSpecificCustomer(searchName) {
     STORE.customers.forEach(cu => {
       if (recorded) return;
       (cu.payments || []).forEach(pm => {
-        if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+        if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
       });
     });
     if (!recorded) paid += adv;

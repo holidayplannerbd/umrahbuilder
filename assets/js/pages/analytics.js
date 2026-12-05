@@ -177,12 +177,7 @@ function renderAnalyticsTable(activePackages) {
     const margin = customerSell > 0 ? ((profit / customerSell) * 100).toFixed(1) : '0.0';
     const cls = (p.status || 'draft').toLowerCase().replace(/\s+/g, '-');
 
-    let received = getPackageAdvance(p);
-    STORE.customers.forEach(c => {
-      (c.payments || []).forEach(pm => {
-        if (pm.packageId === p.id) received += Math.max(0, Number(pm.amount || 0));
-      });
-    });
+    const received = getPackagePaid(p);
 
     let vendorPaidPkg = 0;
     STORE.vendors.forEach(v => {
@@ -364,12 +359,7 @@ function exportAnalyticsExcel() {
       const profit = customerSell - vendorCost - (p.vatAmount || 0) - (p.serviceFeeAmount || 0);
       const margin = customerSell > 0 ? ((profit / customerSell) * 100).toFixed(1) : '0.0';
 
-      let received = getPackageAdvance(p);
-      STORE.customers.forEach(c => {
-        (c.payments || []).forEach(pm => {
-          if (pm.packageId === p.id) received += Math.max(0, Number(pm.amount || 0));
-        });
-      });
+      const received = getPackagePaid(p);
 
       let vendorPaid = 0;
       STORE.vendors.forEach(v => {

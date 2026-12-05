@@ -457,12 +457,7 @@ async function viewPackage(id) {
   });
 
   /* Customer payments */
-  let customerPaidForPkg = getPackageAdvance(p);
-  STORE.customers.forEach(c => {
-    (c.payments || []).forEach(pm => {
-      if (pm.packageId === p.id) customerPaidForPkg += Math.max(0, Number(pm.amount || 0));
-    });
-  });
+  const customerPaidForPkg = getPackagePaid(p);
 
   const customerDue = Math.max(0, (p.grandTotal || 0) - customerPaidForPkg);
   const vendorDuePkg = Math.max(0, (p.totalVendorCost || 0) - vendorPaidForPkg);

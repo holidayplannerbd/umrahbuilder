@@ -98,19 +98,27 @@ function deleteCustomer(id) {
 
 function getCustomerPackages(customer) {
   return STORE.packages.filter(p =>
-    p.customerId === customer.id ||
+    String(p.customerId || '') === String(customer.id) ||
     (p.customerPhone && customer.phone && p.customerPhone === customer.phone)
   );
 }
 
-function getCustomerTotals(customer) {
-  const pkgs = getCustomerPackages(customer);
+function getCustomerTotalsForPackages(customer, pkgs) {
   const totalBilled = pkgs.reduce((sum, p) => sum + Math.max(0, Number(p.grandTotal || 0)), 0);
   const ledgerPaid = (customer.payments || []).reduce((sum, p) => sum + Math.max(0, Number(p.amount || 0)), 0);
-  const advancePaid = pkgs.reduce((sum, p) => sum + getPackageAdvance(p), 0);
+  const advancePaid = pkgs.reduce((sum, pkg) => {
+    const advanceRecorded = (customer.payments || []).some(payment =>
+      String(payment.packageId) === String(pkg.id) && payment.isAdvance
+    );
+    return sum + (advanceRecorded ? 0 : getPackageAdvance(pkg));
+  }, 0);
   const totalPaid = ledgerPaid + advancePaid;
   const due = Math.max(0, totalBilled - totalPaid);
   return { totalBilled, totalPaid, due, packages: pkgs.length, ledgerPaid, advancePaid };
+}
+
+function getCustomerTotals(customer) {
+  return getCustomerTotalsForPackages(customer, getCustomerPackages(customer));
 }
 
 function renderCustomersTable() {
@@ -158,12 +166,12 @@ function viewCustomer(id) {
 
   const t = getCustomerTotals(c);
   const pkgs = STORE.packages.filter(p =>
-    p.customerId === c.id ||
+    String(p.customerId || '') === String(c.id) ||
     (p.customerPhone && p.customerPhone === c.phone)
   );
   const payments = c.payments || [];
   const pkgList = pkgs.length ? pkgs.map(p => {
-    const pkgPaid = getPackageAdvance(p) + payments.filter(pm => pm.packageId === p.id).reduce((s, pm) => s + Math.max(0, Number(pm.amount || 0)), 0);
+    const pkgPaid = getPackagePaidForCustomer(p, c);
     const pkgDue = Math.max(0, (p.grandTotal || 0) - pkgPaid);
     return `<div class="payment-row" style="cursor:pointer" onclick="closeModal('customerViewModal'); viewPackage(${p.id})">
       <div class="info"><div style="font-weight:700">${esc(p.name) || 'Untitled'}</div>

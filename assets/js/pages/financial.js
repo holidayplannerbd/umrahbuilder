@@ -16,12 +16,11 @@ function openFinancialDetail(pkgId) {
   const margin = customerSell > 0 ? ((profit / customerSell) * 100).toFixed(1) : '0.0';
 
   /* Customer payments */
-  let received = getPackageAdvance(p);
+  const received = getPackagePaid(p);
   const customerPayments = [];
   STORE.customers.forEach(c => {
     (c.payments || []).forEach(pm => {
-      if (pm.packageId === p.id) {
-        received += Math.max(0, Number(pm.amount || 0));
+      if (String(pm.packageId) === String(p.id)) {
         customerPayments.push({ ...pm, customerName: c.customerName });
       }
     });

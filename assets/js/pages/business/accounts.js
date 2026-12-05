@@ -57,7 +57,7 @@ function calcAccountsTotals() {
     STORE.customers.forEach(c => {
       if (recorded) return;
       (c.payments || []).forEach(pm => {
-        if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+        if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
       });
     });
     if (!recorded) customerPaid += adv;
@@ -155,7 +155,7 @@ function renderAccountsCustomerDue() {
       STORE.customers.forEach(cu => {
         if (recorded) return;
         (cu.payments || []).forEach(pm => {
-          if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+          if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
         });
       });
       if (!recorded) paid += adv;
@@ -415,7 +415,7 @@ function updateRefundSummary() {
         if (adv <= 0) return;
         let recorded = false;
         (c.payments || []).forEach(pm => {
-          if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+          if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
         });
         if (!recorded) custPaid += adv;
       });
@@ -530,7 +530,7 @@ function openCustomerLedger(customerId, customerPhone) {
     if (adv <= 0) return;
     let recorded = false;
     (customer.payments || []).forEach(pm => {
-      if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+      if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
     });
     if (!recorded) totalPaid += adv;
   });
@@ -557,7 +557,7 @@ function openCustomerLedger(customerId, customerPhone) {
     if (adv <= 0) return;
     let recorded = false;
     (customer.payments || []).forEach(pm => {
-      if (pm.packageId === p.id && pm.isAdvance) recorded = true;
+      if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
     });
     if (!recorded) {
       allPayments.push({

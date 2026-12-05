@@ -371,7 +371,7 @@ async function renderDashboard() {
     STORE.customers.forEach(c => {
       if (alreadyRecorded) return;
       (c.payments || []).forEach(pm => {
-        if (pm.packageId === p.id && pm.isAdvance) alreadyRecorded = true;
+        if (String(pm.packageId) === String(p.id) && pm.isAdvance) alreadyRecorded = true;
       });
     });
     if (!alreadyRecorded) totalReceived += advance;

@@ -1078,7 +1078,8 @@ function onPaymentPackageChange(value) {
   const c = parseInt($('payTargetId')?.value || 0);
 
   if (p) {
-    const paid = getPackagePaid(p);
+    const customer = STORE.customers.find(item => String(item.id) === String(c));
+    const paid = customer ? getPackagePaidForCustomer(p, customer) : getPackagePaid(p);
     $('payTotal').textContent = fmt(p.grandTotal);
     $('payAlready').textContent = fmt(paid);
     $('payDue').textContent = fmt(Math.max(0, (p.grandTotal || 0) - paid));
@@ -1146,10 +1147,82 @@ function openPaymentModal(targetType, targetId, packageId = null) {
   clearAllErrors();
   openModal('paymentModal');
 }
+async function savePaymentTransaction(targetType, targetId, packageId, amount, payment) {
+  const db = window.firebaseDB;
+  const runTransaction = window.firebaseFns?.runTransaction;
+  const doc = window.firebaseFns?.doc;
+  if (!db || typeof runTransaction !== 'function' || typeof doc !== 'function') {
+    throw new Error('Secure payment transaction is unavailable. Reload the app and try again.');
+  }
+
+  const storeName = targetType === 'customer' ? STORES.customers : STORES.vendors;
+  const targetRef = doc(db, storeName, String(targetId));
+
+  return runTransaction(db, async transaction => {
+    const targetSnapshot = await transaction.get(targetRef);
+    if (!targetSnapshot.exists()) throw new Error('Customer or vendor not found.');
+
+    const targetData = targetSnapshot.data();
+    const item = { ...targetData, id: targetData.id || targetId };
+
+    if (targetType === 'customer') {
+      const packageRefs = getCustomerPackages(item).map(pkg =>
+        doc(db, STORES.packages, String(pkg.id))
+      );
+      const packageSnapshots = await Promise.all(packageRefs.map(ref => transaction.get(ref)));
+      const currentPackages = packageSnapshots
+        .filter(snapshot => snapshot.exists())
+        .map(snapshot => {
+          const data = snapshot.data();
+          return { ...data, id: data.id || snapshot.id };
+        })
+        .filter(pkg =>
+          String(pkg.customerId || '') === String(item.id)
+          || (pkg.customerPhone && item.phone && pkg.customerPhone === item.phone)
+        );
+
+      const customerDue = getCustomerTotalsForPackages(item, currentPackages).due;
+      let allowedAmount = customerDue;
+
+      if (packageId !== null) {
+        const selectedPackage = currentPackages.find(pkg => String(pkg.id) === String(packageId));
+        if (!selectedPackage) {
+          throw new Error('Selected package is no longer linked to this customer. Refresh and try again.');
+        }
+
+        const packageDue = Math.max(
+          0,
+          Number(selectedPackage.grandTotal || 0) - getPackagePaidForCustomer(selectedPackage, item)
+        );
+        allowedAmount = Math.min(customerDue, packageDue);
+      }
+
+      if (Math.round(amount * 100) > Math.round(allowedAmount * 100)) {
+        throw new Error(`Payment exceeds the current due of ${fmt(allowedAmount)}.`);
+      }
+    }
+
+    const updatedItem = {
+      ...item,
+      payments: [...(item.payments || []), payment],
+      updatedAt: Date.now()
+    };
+    transaction.set(targetRef, updatedItem);
+    return updatedItem;
+  });
+}
+
 async function savePayment() {
   clearAllErrors();
   const amount = parseFloat($('payAmount').value) || 0;
-  if (amount <= 0) { setError('payAmount', 'Amount required'); return; }
+  if (!Number.isFinite(amount) || amount <= 0) {
+    setError('payAmount', 'Enter a valid amount greater than zero');
+    return;
+  }
+  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) {
+    setError('payAmount', 'Use no more than two decimal places');
+    return;
+  }
 
   const targetType = $('payTargetType').value;
   const targetId = parseInt($('payTargetId').value);
@@ -1157,13 +1230,14 @@ async function savePayment() {
   const category = targetType === 'vendor' ? ($('payVendorCategory')?.value || 'hotel') : null;
 
   const storeName = targetType === 'customer' ? STORES.customers : STORES.vendors;
+  if (!['customer', 'vendor'].includes(targetType) || !Number.isFinite(targetId)) {
+    toast('Invalid payment target. Close this form and try again.', 'error');
+    return;
+  }
 
   showLoading('Saving payment...');
   let receiptWarning = '';
   try {
-    const item = (targetType === 'customer' ? STORE.customers : STORE.vendors).find(x => x.id === targetId);
-    if (!item) throw new Error('Not found');
-
     let allocationKey = '';
     let allocationName = '';
     let finalPackageId = packageId;
@@ -1203,10 +1277,8 @@ async function savePayment() {
       createdAt: Date.now()
     };
 
-    if (!item.payments) item.payments = [];
-    item.payments.push(payment);
-    item.updatedAt = Date.now();
-    await dbSave(storeName, item);
+    await savePaymentTransaction(targetType, targetId, finalPackageId, amount, payment);
+    if (typeof collectionCache !== 'undefined') collectionCache.delete(storeName);
     if (targetType === 'customer') STORE.customers = await dbGetAll(STORES.customers);
     else STORE.vendors = await dbGetAll(STORES.vendors);
     if (targetType === 'customer' && finalPackageId && typeof saveVacationPaymentReceipt === 'function') {

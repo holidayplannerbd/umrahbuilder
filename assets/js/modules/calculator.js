@@ -16,13 +16,31 @@ function getPackageAdvance(p) {
 function getPackageLedgerPaid(p) {
   let paid = 0;
   STORE.customers.forEach(c => (c.payments || []).forEach(pm => {
-    if (pm.packageId === p.id) paid += Math.max(0, Number(pm.amount || 0));
+    if (String(pm.packageId) === String(p.id)) paid += Math.max(0, Number(pm.amount || 0));
   }));
   return paid;
 }
 
+function getPackagePaidForCustomer(p, customer) {
+  const payments = customer?.payments || [];
+  const ledgerPaid = payments.reduce((sum, payment) => {
+    return String(payment.packageId) === String(p.id)
+      ? sum + Math.max(0, Number(payment.amount || 0))
+      : sum;
+  }, 0);
+  const advanceRecorded = payments.some(payment =>
+    String(payment.packageId) === String(p.id) && payment.isAdvance
+  );
+  return ledgerPaid + (advanceRecorded ? 0 : getPackageAdvance(p));
+}
+
 function getPackagePaid(p) {
-  return getPackageAdvance(p) + getPackageLedgerPaid(p);
+  const advanceRecorded = STORE.customers.some(customer =>
+    (customer.payments || []).some(payment =>
+      String(payment.packageId) === String(p.id) && payment.isAdvance
+    )
+  );
+  return getPackageLedgerPaid(p) + (advanceRecorded ? 0 : getPackageAdvance(p));
 }
 
 /* ==================== MARKUP TOGGLE ==================== */
