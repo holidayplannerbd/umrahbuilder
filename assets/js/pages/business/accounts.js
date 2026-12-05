@@ -2,6 +2,60 @@
    UMRAH BUILDER — ACCOUNTS (v6 — Final + Logo Guaranteed)
    ============================================================ */
 
+let accountsResetAt = 0;
+
+function accountsTimestamp(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (value && typeof value.toDate === 'function') value = value.toDate();
+  else if (value && Number.isFinite(value.seconds)) return value.seconds * 1000;
+  if (typeof value === 'string' && /^\d{10,13}$/.test(value.trim())) {
+    const numeric = Number(value);
+    return value.trim().length <= 10 ? numeric * 1000 : numeric;
+  }
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+async function loadAccountsResetAt() {
+  const value = await dbGetSetting('accountsResetAt');
+  const timestamp = accountsTimestamp(value);
+  accountsResetAt = timestamp !== null && timestamp > 0 ? timestamp : 0;
+  return accountsResetAt;
+}
+
+function getAccountsPeriodPackages() {
+  const packages = STORE.packages || [];
+  if (!accountsResetAt) return packages;
+  return packages.filter(pkg => {
+    const createdAt = accountsTimestamp(pkg.createdAt);
+    return createdAt !== null && createdAt >= accountsResetAt;
+  });
+}
+
+function getAccountsPeriodPackageIds(packages = getAccountsPeriodPackages()) {
+  return new Set(packages
+    .filter(pkg => pkg.id !== undefined && pkg.id !== null)
+    .map(pkg => String(pkg.id)));
+}
+
+function isAccountsPeriodPayment(payment, packageIds) {
+  if (!accountsResetAt) return true;
+  return payment.packageId !== undefined
+    && payment.packageId !== null
+    && packageIds.has(String(payment.packageId));
+}
+
+function getAccountsPeriodRefunds(packages = getAccountsPeriodPackages()) {
+  if (!accountsResetAt) return refundsCache || [];
+  const packageIds = getAccountsPeriodPackageIds(packages);
+  return (refundsCache || []).filter(refund =>
+    refund.packageId !== undefined
+    && refund.packageId !== null
+    && packageIds.has(String(refund.packageId))
+  );
+}
+
 /* ==================== LOAD / SAVE REFUNDS ==================== */
 async function loadRefunds() {
   try {
@@ -29,7 +83,8 @@ function getPackageVendorCost(p) {
 
 /* ==================== CALC ACCOUNTS TOTALS ==================== */
 function calcAccountsTotals() {
-  const packages = STORE.packages || [];
+  const packages = getAccountsPeriodPackages();
+  const packageIds = getAccountsPeriodPackageIds(packages);
   const activePackages = packages.filter(p => p.status === 'Paid');
 
   let totalSale = 0;
@@ -47,7 +102,9 @@ function calcAccountsTotals() {
   let customerPaid = 0;
   STORE.customers.forEach(c => {
     (c.payments || []).forEach(pm => {
-      customerPaid += Math.max(0, Number(pm.amount || 0));
+      if (isAccountsPeriodPayment(pm, packageIds)) {
+        customerPaid += Math.max(0, Number(pm.amount || 0));
+      }
     });
   });
   activePackages.forEach(p => {
@@ -57,7 +114,8 @@ function calcAccountsTotals() {
     STORE.customers.forEach(c => {
       if (recorded) return;
       (c.payments || []).forEach(pm => {
-        if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
+        if (packageIds.has(String(p.id))
+          && String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
       });
     });
     if (!recorded) customerPaid += adv;
@@ -66,12 +124,14 @@ function calcAccountsTotals() {
   let vendorPaid = 0;
   STORE.vendors.forEach(v => {
     (v.payments || []).forEach(pm => {
-      vendorPaid += Math.max(0, Number(pm.amount || 0));
+      if (isAccountsPeriodPayment(pm, packageIds)) {
+        vendorPaid += Math.max(0, Number(pm.amount || 0));
+      }
     });
   });
 
   let totalRefund = 0;
-  refundsCache.forEach(r => {
+  getAccountsPeriodRefunds(packages).forEach(r => {
     totalRefund += Math.max(0, Number(r.amount || 0));
   });
 
@@ -91,6 +151,12 @@ function calcAccountsTotals() {
 /* ==================== RENDER ACCOUNTS ==================== */
 async function renderAccounts() {
   await loadRefunds();
+  try {
+    await loadAccountsResetAt();
+  } catch (error) {
+    toast('Could not load Accounts reset period: ' + error.message, 'error');
+    return false;
+  }
 
   const t = calcAccountsTotals();
 
@@ -108,10 +174,43 @@ async function renderAccounts() {
   set('accCashInHand', fmt(t.cashInHand));
   set('accNetProfit', fmt(t.netProfit));
   set('accProfitMargin', t.profitMargin.toFixed(1) + '%');
+  const periodLabel = document.getElementById('accountsPeriodLabel');
+  if (periodLabel) {
+    periodLabel.textContent = accountsResetAt
+      ? `New period since ${new Date(accountsResetAt).toLocaleDateString()} · previous data archived`
+      : 'Real-time financial summary';
+  }
 
   renderAccountsCustomerDue();
   renderAccountsVendorDue();
   renderAccountsRefundHistory();
+  return true;
+}
+
+async function resetAccountsPeriod() {
+  if (typeof isAdmin !== 'function' || !isAdmin()) {
+    toast('Only an admin can reset the Accounts period.', 'error');
+    return;
+  }
+  if (!confirm('Start a new Accounts period? Previous records will be kept, but only packages created after the reset and their linked activity will count here.')) return;
+  if (prompt('Type RESET to start the new Accounts period.') !== 'RESET') {
+    toast('Reset cancelled.', 'warning');
+    return;
+  }
+
+  showLoading('Starting new Accounts period...');
+  try {
+    const resetAt = Date.now();
+    await dbSaveSetting('accountsResetAt', resetAt);
+    accountsResetAt = resetAt;
+    const rendered = await renderAccounts();
+    hideLoading();
+    if (!rendered) return;
+    toast('New Accounts period started. Previous data remains archived.');
+  } catch (error) {
+    hideLoading();
+    toast('Could not reset Accounts period: ' + error.message, 'error');
+  }
 }
 
 /* ==================== CUSTOMER DUE ==================== */
@@ -120,7 +219,9 @@ function renderAccountsCustomerDue() {
   if (!tbody) return;
 
   const map = {};
-  STORE.packages.forEach(p => {
+  const packages = getAccountsPeriodPackages();
+  const packageIds = getAccountsPeriodPackageIds(packages);
+  packages.forEach(p => {
     if (p.status !== 'Paid') return;
     const key = p.customerId || p.customerPhone || p.customerName || ('anon-' + p.id);
     if (!map[key]) {
@@ -144,7 +245,9 @@ function renderAccountsCustomerDue() {
                     (c.customerPhone && cu.phone === c.customerPhone);
       if (!match) return;
       (cu.payments || []).forEach(pm => {
-        paid += Math.max(0, Number(pm.amount || 0));
+        if (isAccountsPeriodPayment(pm, packageIds)) {
+          paid += Math.max(0, Number(pm.amount || 0));
+        }
       });
     });
 
@@ -216,7 +319,8 @@ function renderAccountsVendorDue() {
   if (!tbody) return;
 
   const vendorBillMap = {};
-  const packages = STORE.packages || [];
+  const packages = getAccountsPeriodPackages();
+  const packageIds = getAccountsPeriodPackageIds(packages);
 
   packages.forEach(p => {
     const packageBills = getPackageVendorBillMap(p);
@@ -228,7 +332,9 @@ function renderAccountsVendorDue() {
   const rows = [];
   STORE.vendors.forEach(v => {
     let paid = 0;
-    (v.payments || []).forEach(pm => { paid += Number(pm.amount || 0); });
+    (v.payments || []).forEach(pm => {
+      if (isAccountsPeriodPayment(pm, packageIds)) paid += Number(pm.amount || 0);
+    });
     const bill = vendorBillMap[String(v.id)] || 0;
     const due = Math.max(0, bill - paid);
     if (bill > 0 || paid > 0) {
@@ -284,7 +390,7 @@ function renderAccountsRefundHistory() {
   const tbody = document.getElementById('accRefundTable');
   if (!tbody) return;
 
-  const list = refundsCache.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  const list = getAccountsPeriodRefunds().slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
 
   if (!list.length) {
     tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-3)">No refunds yet</td></tr>';

@@ -265,7 +265,7 @@ function updateHotelRoom(cityType, hotelItemId, roomId, field, value) {
     if (value === 'room_only') r.mealRate = 0;
     else {
       const autoRate = getHotelDefaultMealRate(cityType, h, value);
-      if (autoRate > 0) r.mealRate = autoRate;
+      r.mealRate = Math.max(0, Number(autoRate) || 0);
     }
   } else if (field === 'mealRate') {
     r.mealRate = Math.max(0, parseFloat(value) || 0);
