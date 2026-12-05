@@ -32,6 +32,9 @@ async function updateUserUI() {
   window.__currentUserProfile = profile;
   window.__currentUserDisplayName = name;
 
+  const analyticsImportButton = $('analyticsImportButton');
+  if (analyticsImportButton) analyticsImportButton.style.display = isAdmin() ? '' : 'none';
+
   const sideName = $('sideName');
   if (sideName) sideName.textContent = name;
   const sideEmail = $('sideEmail');

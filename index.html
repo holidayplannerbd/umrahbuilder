@@ -306,7 +306,7 @@
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button class="btn btn-secondary btn-sm" onclick="exportAnalyticsExcel()">📥 Export Excel</button>
             <input type="file" id="analyticsImportFile" accept=".csv,.xlsx,.xls,.json" style="display:none" onchange="importAnalyticsData(event)">
-            <button class="btn btn-secondary btn-sm" onclick="document.getElementById('analyticsImportFile').click()">📤 Import Data</button>
+            <button class="btn btn-secondary btn-sm" id="analyticsImportButton" onclick="document.getElementById('analyticsImportFile').click()">📤 Import Data</button>
             
             <button class="an-refresh-btn" onclick="renderAnalytics()">↻ Refresh</button>
           </div>

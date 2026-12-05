@@ -426,6 +426,12 @@ function exportAnalyticsExcel() {
 
 /* ==================== IMPORT EXCEL ==================== */
 async function importAnalyticsData(event) {
+  if (!isAdmin()) {
+    toast('Only admins can import package financial data', 'error');
+    event.target.value = '';
+    return;
+  }
+
   const file = event.target.files[0];
   if (!file) return;
 

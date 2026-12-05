@@ -495,6 +495,19 @@ function getVendorItemPaid(pkg, vendorId, category, item, itemIndex) {
       : 0), 0);
 }
 
+function getPackageItemPaymentVendorId(pkg, category, item) {
+  if (!pkg || !item?.paymentItemId) return '';
+  const allocationKey = `item:${item.paymentItemId}`;
+  const vendor = STORE.vendors.find(candidate =>
+    (candidate.payments || []).some(payment =>
+      String(payment.packageId) === String(pkg.id)
+      && payment.category === category
+      && String(payment.allocationKey || '') === allocationKey
+    )
+  );
+  return vendor?.id || '';
+}
+
 function getPackageVendorItemLedger(pkg) {
   const ledgerByVendor = {};
   if (!pkg) return ledgerByVendor;
@@ -1501,14 +1514,17 @@ function updateVendorItemAllocation(p, category) {
     const masterFlight = category === 'flight' && item.flightId
       ? STORE.flights.find(flight => String(flight.id) === String(item.flightId))
       : null;
-    const itemVendorId = item.vendorId || masterFlight?.vendorId || '';
+    const itemVendorId = item.vendorId || masterFlight?.vendorId
+      || getPackageItemPaymentVendorId(p, category, item);
     if (String(itemVendorId) === String(vendorId) || !itemVendorId) {
       const displayName = getReadableItemName(item, category);
       const cost = getPackageVendorItemCost(p, item, category, vendorId);
       const itemIndex = source.indexOf(item);
       const paid = getVendorItemPaid(p, vendorId, category, item, itemIndex);
       const due = Math.max(0, cost - paid);
-      const unassignedLabel = itemVendorId ? '' : ' · Unassigned, assign on save';
+      const unassignedLabel = itemVendorId
+        ? ''
+        : isAdmin() ? ' · Unassigned, assign on save' : ' · Vendor linked to payment';
       const key = `item:${item.paymentItemId}`;
       if (!firstKey) firstKey = key;
       if (!firstDueKey && due > 0) firstDueKey = key;
@@ -1563,7 +1579,9 @@ async function saveVendorPayment() {
     toast('Selected item is no longer available. Reopen the payment form.', 'error');
     return;
   }
-  if (selectedPackageItem?.vendorId && String(selectedPackageItem.vendorId) !== String(vendorId)) {
+  const assignedVendorId = selectedPackageItem?.vendorId
+    || getPackageItemPaymentVendorId(pkg, category, selectedPackageItem);
+  if (assignedVendorId && String(assignedVendorId) !== String(vendorId)) {
     toast('This item is assigned to another vendor.', 'error');
     return;
   }
@@ -1648,7 +1666,7 @@ async function saveVendorPayment() {
       notes: strVal('vpNotes'),
       createdAt: Date.now()
     };
-    if (selectedPackageItem) {
+    if (selectedPackageItem && isAdmin()) {
       selectedPackageItem.vendorId = vendorId;
       pkg.updatedAt = Date.now();
       await dbSave(STORES.packages, pkg);
