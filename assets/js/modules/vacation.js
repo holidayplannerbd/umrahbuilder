@@ -579,6 +579,12 @@ async function openVacationPackageModal(packageData = null) {
   $('vacationCustomerPhone').value = pkg?.customerPhone || '';
   $('vacationCustomerEmail').value = pkg?.customerEmail || '';
   $('vacationCustomerPassport').value = pkg?.customerPassport || '';
+  const packageCustomer = STORE.customers.find(customer =>
+    String(customer.id) === String(pkg?.customerId || '')
+  ) || STORE.customers.find(customer =>
+    pkg?.customerPhone && String(customer.phone || '') === String(pkg.customerPhone)
+  );
+  $('vacationCustomerPassportExpiry').value = pkg?.customerPassportExpiry || packageCustomer?.passportExpiry || '';
   $('vacationCustomerNationality').value = pkg?.customerNationality || 'Bangladeshi';
   $('vacationPaxAdult').value = pkg?.paxAdult ?? 2;
   $('vacationPaxChild').value = pkg?.paxChild ?? 0;
@@ -661,6 +667,7 @@ async function saveVacationPackage(collectAfterSave = false) {
   const customerPhone = strVal('vacationCustomerPhone').trim();
   const customerEmail = strVal('vacationCustomerEmail').trim();
   const customerPassport = strVal('vacationCustomerPassport').trim();
+  const customerPassportExpiry = strVal('vacationCustomerPassportExpiry');
   const customerNationality = strVal('vacationCustomerNationality').trim();
   const adult = Math.max(0, parseInt(strVal('vacationPaxAdult'), 10) || 0);
   const child = Math.max(0, parseInt(strVal('vacationPaxChild'), 10) || 0);
@@ -744,6 +751,7 @@ async function saveVacationPackage(collectAfterSave = false) {
         phone: customerPhone || customer.phone || '',
         email: customerEmail || customer.email || '',
         passport: customerPassport || customer.passport || '',
+        passportExpiry: customerPassportExpiry || customer.passportExpiry || '',
         nationality: customerNationality || customer.nationality || '',
         userId: customer.userId || currentUid,
         updatedAt: Date.now()
@@ -756,6 +764,7 @@ async function saveVacationPackage(collectAfterSave = false) {
         phone: customerPhone,
         email: customerEmail,
         passport: customerPassport,
+        passportExpiry: customerPassportExpiry,
         nationality: customerNationality,
         userId: currentUid,
         payments: [],
@@ -860,6 +869,7 @@ async function saveVacationPackage(collectAfterSave = false) {
       customerName,
       customerPhone,
       customerPassport,
+      customerPassportExpiry,
       customerEmail,
       customerNationality,
       notes: strVal('vacationNotes').trim(),
@@ -912,9 +922,23 @@ async function saveVacationPackage(collectAfterSave = false) {
       createdAt: previous?.createdAt || Date.now(),
       updatedAt: Date.now()
     };
+    const activityMessage = previous
+      ? previous.status !== status
+        ? `Status changed from ${previous.status || 'Draft'} to ${status}`
+        : 'Vacation package details updated'
+      : 'Vacation package created';
+    packageData.activityLog = appendPackageActivity(
+      packageData,
+      previous ? 'package_updated' : 'package_created',
+      activityMessage
+    );
 
     showLoading('Saving vacation package...');
     await dbSave(STORES.packages, packageData);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent(previous ? 'package_updated' : 'package_created', 'package', packageData.id,
+        `${previous ? 'Updated' : 'Created'} ${packageData.name || 'vacation package'} · ${status}`);
+    }
     STORE.packages = await dbGetAll(STORES.packages);
     hideLoading();
     closeModal('vacationPackageModal');

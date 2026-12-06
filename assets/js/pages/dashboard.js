@@ -303,8 +303,171 @@ async function showLoginOverview() {
 
   openModal('loginOverviewModal');
 }
+
+function startWorkingFromLoginOverview() {
+  closeModal('loginOverviewModal');
+  showMotivationalQuote();
+}
+
+function getDailyMotivationalQuote(date = new Date()) {
+  const quotes = [
+    'প্রতিটি ভালো যাত্রা শুরু হয় একটি ছোট পদক্ষেপ দিয়ে।',
+    'আজকের যত্নশীল কাজই আগামী দিনের আস্থার ভিত্তি।',
+    'একটি আন্তরিক সেবা, কারও ভ্রমণকে স্মরণীয় করে তুলতে পারে।',
+    'ধৈর্য, মনোযোগ আর সদিচ্ছা—সাফল্যের প্রতিদিনের সঙ্গী।',
+    'আজ যা গুছিয়ে শুরু করবেন, কাল সেটাই আপনাকে এগিয়ে দেবে।',
+    'বড় সাফল্য গড়ে ওঠে প্রতিদিনের ছোট ছোট ভালো সিদ্ধান্তে।',
+    'মন দিয়ে শোনা—ভালো সেবার প্রথম ধাপ।',
+    'সময়ের যত্ন নিলে, সুযোগও আপনার পাশে এসে দাঁড়ায়।',
+    'প্রতিটি সমস্যার ভেতরেই লুকিয়ে থাকে উন্নতির একটি পথ।',
+    'বিশ্বাস তৈরি হয় কথা দিয়ে নয়, ধারাবাহিক কাজ দিয়ে।',
+    'একটু বেশি যত্ন, আপনার কাজকে করে তুলতে পারে অসাধারণ।',
+    'পরিকল্পনা পথ দেখায়, আর নিয়মিত চেষ্টা গন্তব্যে পৌঁছায়।',
+    'ভালো দল একসঙ্গে শুধু কাজ করে না—একে অন্যকে এগিয়েও দেয়।',
+    'আজকের একটি সঠিক পদক্ষেপ আগামীকালের অনেক দুশ্চিন্তা কমায়।',
+    'কাজ যত পরিষ্কার, সিদ্ধান্ত তত সহজ।',
+    'নতুন কিছু শেখার জন্য প্রতিটি দিনই ভালো দিন।',
+    'ধীর গতিও অগ্রগতি—যদি আপনি থেমে না যান।',
+    'সততা হলো এমন এক প্রতিশ্রুতি, যা প্রতিদিন কাজে দেখাতে হয়।',
+    'মনোযোগ দিন সমাধানে; ছোট অগ্রগতিও উদযাপন করুন।',
+    'মানুষের আস্থা অর্জনই সেবার সবচেয়ে সুন্দর পুরস্কার।',
+    'একটি গোছানো শুরু, পুরো দিনটাকে সহজ করে দিতে পারে।',
+    'ভুল থেকে শিক্ষা নিলে, পরের পদক্ষেপ আরও শক্ত হয়।',
+    'প্রতিটি যাত্রার পেছনে থাকে কারও স্বপ্ন—সেটিকে যত্নে রাখুন।',
+    'সাফল্য শুধু গন্তব্য নয়, প্রতিদিনের ভালো অভ্যাসও।',
+    'আপনার ইতিবাচক মনোভাব, দলের জন্যও নতুন শক্তি হতে পারে।',
+    'যে কাজ আজ শুরু হয়, তারই একদিন সুন্দর ফল দেখা যায়।',
+    'সহজ করে বলুন, মন দিয়ে করুন, আর দায়িত্ব নিয়ে শেষ করুন।',
+    'প্রতিটি গ্রাহকের জন্য আন্তরিকতা—এটাই আপনার আলাদা পরিচয়।',
+    'চ্যালেঞ্জ এলে মনে রাখুন, দক্ষতা গড়ে ওঠে চেষ্টা করতে করতেই।',
+    'আজকের সেরা কাজটি করুন; বাকিটা ধাপে ধাপে এগোবে।'
+  ];
+  const dayNumber = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  const quoteIndex = ((dayNumber % quotes.length) + quotes.length) % quotes.length;
+  return quotes[quoteIndex];
+}
+
+function showMotivationalQuote() {
+  const quote = getDailyMotivationalQuote();
+  const text = $('dailyQuoteText');
+  const cursor = $('dailyQuoteCursor');
+  const modal = $('dailyQuoteModal');
+  if (!text || !modal) return;
+
+  if (window.loginQuoteTypingTimer) clearTimeout(window.loginQuoteTypingTimer);
+  text.textContent = '';
+  text.setAttribute('aria-label', quote);
+  if (cursor) cursor.hidden = false;
+  openModal('dailyQuoteModal');
+  $('dailyQuoteHeading')?.focus();
+
+  const segments = typeof Intl.Segmenter === 'function'
+    ? Array.from(new Intl.Segmenter('bn', { granularity: 'grapheme' }).segment(quote), part => part.segment)
+    : Array.from(quote);
+  let index = 0;
+  const finishTyping = () => {
+    text.textContent = quote;
+    if (cursor) cursor.hidden = true;
+    window.loginQuoteTypingTimer = null;
+  };
+  const typeNext = () => {
+    if (!modal.classList.contains('act')) return;
+    text.textContent += segments[index++];
+    if (index < segments.length) {
+      window.loginQuoteTypingTimer = setTimeout(typeNext, 42);
+    } else {
+      if (cursor) cursor.hidden = true;
+      window.loginQuoteTypingTimer = null;
+    }
+  };
+
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduceMotion) {
+    finishTyping();
+  } else {
+    window.loginQuoteTypingTimer = setTimeout(typeNext, 320);
+  }
+}
+
+function finishMotivationalQuote() {
+  if (window.loginQuoteTypingTimer) {
+    clearTimeout(window.loginQuoteTypingTimer);
+    window.loginQuoteTypingTimer = null;
+  }
+  closeModal('dailyQuoteModal');
+
+  const allowedPages = window.currentUserPermissions?.pages || [];
+  const page = typeof canAccessPage === 'function' && !canAccessPage('dashboard')
+    ? (allowedPages[0] || 'dashboard')
+    : 'dashboard';
+  const navItem = document.querySelector(`.ni[data-page="${page}"]`);
+  if (typeof nav === 'function') nav(page, navItem);
+}
+
 /* ==================== RENDER DASHBOARD ==================== */
+const DASHBOARD_WIDGET_KEYS = ['overview', 'focus', 'followups', 'travel', 'charts', 'workspace'];
+
+function getDashboardPreferenceStorageKey() {
+  const user = window.firebaseAuth?.currentUser;
+  return `umrah_dashboard_widgets_${user?.uid || user?.email || 'local'}`;
+}
+
+function getDashboardWidgetPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(getDashboardPreferenceStorageKey()) || '{}');
+    return Object.fromEntries(DASHBOARD_WIDGET_KEYS.map(key => [key, saved[key] !== false]));
+  } catch (error) {
+    console.warn('Dashboard preferences could not be loaded:', error);
+    return Object.fromEntries(DASHBOARD_WIDGET_KEYS.map(key => [key, true]));
+  }
+}
+
+function applyDashboardWidgetPreferences() {
+  const preferences = getDashboardWidgetPreferences();
+  document.querySelectorAll('[data-dashboard-widget]').forEach(widget => {
+    const visible = preferences[widget.dataset.dashboardWidget] !== false;
+    widget.classList.toggle('dashboard-widget-hidden', !visible);
+  });
+  document.querySelectorAll('[data-dashboard-setting]').forEach(input => {
+    input.checked = preferences[input.dataset.dashboardSetting] !== false;
+  });
+  return preferences;
+}
+
+function setDashboardWidgetVisibility(widgetName, visible) {
+  if (!DASHBOARD_WIDGET_KEYS.includes(widgetName)) return;
+  const preferences = getDashboardWidgetPreferences();
+  preferences[widgetName] = !!visible;
+  try {
+    localStorage.setItem(getDashboardPreferenceStorageKey(), JSON.stringify(preferences));
+  } catch (error) {
+    console.error('Dashboard preference could not be saved:', error);
+    toast('Could not save dashboard layout: ' + error.message, 'error');
+    return;
+  }
+  applyDashboardWidgetPreferences();
+  if ((widgetName === 'overview' || widgetName === 'workspace') && visible) {
+    renderDashboard();
+    return;
+  }
+  if (widgetName === 'focus' && visible) renderDashboardFocus();
+  if (widgetName === 'followups' && visible) renderDashboardFollowupQueue();
+  if (widgetName === 'travel' && visible) renderUpcomingTravelAlerts();
+  if (widgetName === 'charts' && visible) updateCharts();
+}
+
+function resetDashboardWidgets() {
+  try {
+    localStorage.removeItem(getDashboardPreferenceStorageKey());
+    renderDashboard();
+  } catch (error) {
+    console.error('Dashboard layout reset failed:', error);
+    toast('Could not reset dashboard layout: ' + error.message, 'error');
+  }
+}
+
 async function renderDashboard() {
+  const widgetVisible = applyDashboardWidgetPreferences();
   const setNum = (id, n) => {
     const e = $(id);
     if (e) e.textContent = n;
@@ -340,6 +503,7 @@ async function renderDashboard() {
     }
   }
 
+  if (widgetVisible.overview) {
   /* ⭐ Packages সংখ্যা */
   let myPackageCount = STORE.packages.filter(p => p.status === 'Paid').length;
   if (user) {
@@ -378,10 +542,11 @@ async function renderDashboard() {
   });
   const revEl = $('statRevenue');
   if (revEl) revEl.textContent = fmt(totalReceived).replace('৳ ', '৳');
+  }
 
   /* Recent Packages */
   const el = $('recentPackagesList');
-  if (el) {
+  if (el && widgetVisible.workspace) {
     const recent = STORE.packages.slice()
       .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
       .slice(0, 5);
@@ -412,12 +577,151 @@ async function renderDashboard() {
   }
 
   // ⭐ Recent Tasks লোড করা (সঠিক জায়গায়)
-  if (typeof renderDashboardTasks === 'function') {
+  if (widgetVisible.workspace && typeof renderDashboardTasks === 'function') {
     await renderDashboardTasks();
   }
+  if (widgetVisible.focus) renderDashboardFocus();
+  if (widgetVisible.followups) renderDashboardFollowupQueue();
+  if (widgetVisible.travel) renderUpcomingTravelAlerts();
 
-  updateCharts();
+  if (widgetVisible.charts) updateCharts();
   if (typeof updateSidebarBadges === 'function') updateSidebarBadges();
+}
+
+function renderDashboardFocus() {
+  const el = $('dashboardFocus');
+  if (!el) return;
+
+  const todayDate = today();
+  const dueTasks = (window.tasksState?.tasks || []).filter(task => {
+    const dueDate = task.dueDate || task.due || task.deadline || '';
+    return !task.done && String(task.status || '').toLowerCase() !== 'done' && dueDate && dueDate <= todayDate;
+  }).length;
+  const dueFollowups = (STORE.followups || []).filter(followup => {
+    const date = followup.nextDate || followup.date || '';
+    const status = typeof normalizeLeadStatus === 'function' ? normalizeLeadStatus(followup.status) : String(followup.status || '').toLowerCase();
+    return !followup.completed && date && date <= todayDate && !['won', 'lost', 'hold'].includes(status);
+  }).length;
+
+  const customerTotals = (STORE.customers || []).reduce((total, customer) => {
+    const due = Math.max(0, Number(getCustomerTotals(customer)?.due || 0));
+    return { count: total.count + (due > 0 ? 1 : 0), amount: total.amount + due };
+  }, { count: 0, amount: 0 });
+
+  const vendorTotals = (STORE.vendors || []).reduce((total, vendor) => {
+    const rows = typeof getVendorItemLedger === 'function' ? getVendorItemLedger(vendor.id) : [];
+    const due = rows.reduce((sum, row) => sum + Math.max(0, Number(row.due || 0)), 0);
+    return { count: total.count + (due > 0 ? 1 : 0), amount: total.amount + due };
+  }, { count: 0, amount: 0 });
+
+  const focusItems = [
+    { icon: '📋', label: 'Tasks due', count: dueTasks, detail: dueTasks ? 'Overdue or due today' : 'No urgent tasks', page: 'tasks', color: 'var(--blue)' },
+    { icon: '🔔', label: 'Follow-ups', count: dueFollowups, detail: dueFollowups ? 'Ready for a follow-up' : 'All follow-ups are clear', page: 'followups', color: 'var(--purple)' },
+    { icon: '💰', label: 'Customer due', count: customerTotals.count, detail: fmt(customerTotals.amount), page: 'accounts', color: 'var(--red)' },
+    { icon: '💸', label: 'Vendor due', count: vendorTotals.count, detail: fmt(vendorTotals.amount), page: 'accounts', color: 'var(--blue)' }
+  ].filter(item => typeof canAccessPage !== 'function' || canAccessPage(item.page));
+
+  el.innerHTML = `<div class="dashboard-focus-head"><div><span class="dashboard-focus-eyebrow">YOUR NEXT BEST ACTION</span><h3>Today's Focus</h3></div><span class="dashboard-focus-date">${esc(todayDate)}</span></div>
+    <div class="dashboard-focus-grid">${focusItems.map(item => `
+      <button type="button" class="dashboard-focus-item" onclick="nav('${item.page}', document.querySelector('[data-page=${item.page}]'))">
+        <span class="dashboard-focus-icon" style="color:${item.color}">${item.icon}</span>
+        <span class="dashboard-focus-copy"><b>${esc(item.label)}</b><small>${esc(item.detail)}</small></span>
+        <span class="dashboard-focus-count" style="color:${item.color}">${item.count}</span>
+      </button>`).join('')}</div>`;
+}
+
+function renderDashboardFollowupQueue() {
+  const panel = $('dashboardFollowupQueue');
+  const list = $('dashboardFollowupList');
+  if (!panel || !list) return;
+  if (typeof canAccessPage === 'function' && !canAccessPage('followups')) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = '';
+
+  const todayDate = today();
+  const endDate = new Date(`${todayDate}T00:00:00`);
+  endDate.setDate(endDate.getDate() + 7);
+  const endDateString = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
+  const queue = (STORE.followups || []).filter(followup => {
+    const date = String(followup.nextDate || followup.date || '');
+    const status = typeof normalizeLeadStatus === 'function'
+      ? normalizeLeadStatus(followup.status)
+      : String(followup.status || '').toLowerCase();
+    return !followup.completed && date && date <= endDateString
+      && !['won', 'lost', 'hold'].includes(status);
+  }).sort((a, b) =>
+    String(a.nextDate || a.date || '').localeCompare(String(b.nextDate || b.date || ''))
+  ).slice(0, 5);
+
+  if (!queue.length) {
+    list.innerHTML = '<div class="dashboard-followup-empty">✅ No overdue or upcoming follow-ups in the next 7 days.</div>';
+    return;
+  }
+  list.innerHTML = queue.map(followup => {
+    const dueDate = String(followup.nextDate || followup.date || '');
+    const label = dueDate < todayDate ? 'Overdue' : dueDate === todayDate ? 'Due today' : `Due ${dueDate}`;
+    const detail = [followup.nextAction || followup.serviceInterest, followup.time].filter(Boolean).join(' · ');
+    return `<article class="dashboard-followup-item">
+      <span class="dashboard-followup-dot ${dueDate < todayDate ? 'is-overdue' : ''}"></span>
+      <div class="dashboard-followup-copy"><b>${esc(followup.name || 'Lead')}</b><small>${esc(detail || 'Follow up')}</small></div>
+      <span class="dashboard-followup-due ${dueDate < todayDate ? 'is-overdue' : ''}">${esc(label)}</span>
+      ${followup.phone ? `<button type="button" class="btn btn-ghost btn-sm" data-followup-id="${esc(String(followup.id))}" onclick="openDashboardFollowupWhatsApp(this.dataset.followupId, event)" aria-label="WhatsApp ${esc(followup.name || 'lead')}">💬</button>` : ''}
+    </article>`;
+  }).join('');
+}
+
+function openDashboardFollowupWhatsApp(followupId, event) {
+  const followup = (STORE.followups || []).find(item => String(item.id) === String(followupId));
+  if (!followup) {
+    toast('This follow-up is no longer available.', 'error');
+    return;
+  }
+  followWhatsApp(followup.phone, followup.name, event);
+}
+
+function renderUpcomingTravelAlerts() {
+  const list = $('upcomingTravelList');
+  if (!list) return;
+  const alerts = typeof getUpcomingTravelRequirementAlerts === 'function'
+    ? getUpcomingTravelRequirementAlerts(STORE.packages || [], today(), 30)
+    : [];
+  const count = $('upcomingTravelCount');
+  if (count) count.textContent = `${alerts.length} alert${alerts.length === 1 ? '' : 's'}`;
+
+  if (!alerts.length) {
+    list.innerHTML = '<div class="travel-alert-clear"><span>✓</span><div><b>All clear for now</b><small>No upcoming trips need attention in the next 30 days.</small></div></div>';
+    return;
+  }
+
+  list.innerHTML = alerts.slice(0, 5).map(({ package: pkg, daysUntil, issues }) => `
+    <button type="button" class="travel-alert-row" data-package-id="${esc(String(pkg.id))}" onclick="openTravelAlertPackage(this.dataset.packageId)">
+      <span class="travel-alert-icon" aria-hidden="true">🧳</span>
+      <span class="travel-alert-main">
+        <b>${esc(pkg.customerName || pkg.name || 'Travel package')}</b>
+        <small>${esc(pkg.name || pkg.refNo || 'Package')} · ${daysUntil === 0 ? 'Departs today' : `Departs in ${daysUntil} day${daysUntil === 1 ? '' : 's'}`}</small>
+        <span>${issues.map(esc).join(' · ')}</span>
+      </span>
+      <span class="travel-alert-open">Open <span aria-hidden="true">→</span></span>
+    </button>
+  `).join('') + (alerts.length > 5
+    ? `<div class="travel-alert-more">${alerts.length - 5} more package${alerts.length - 5 === 1 ? '' : 's'} need attention</div>`
+    : '');
+}
+
+async function openTravelAlertPackage(packageId) {
+  if (typeof canAccessPage === 'function' && !canAccessPage('packages')) {
+    toast('You do not have access to Packages.', 'error');
+    return;
+  }
+  const pkg = (STORE.packages || []).find(item => String(item.id) === String(packageId));
+  if (!pkg) {
+    toast('This package is no longer available.', 'error');
+    return;
+  }
+  await nav('packages', document.querySelector('[data-page=packages]'));
+  await viewPackage(pkg.id);
 }
 
 /* ==================== UPDATE CHARTS ==================== */

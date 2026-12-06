@@ -39,6 +39,7 @@ const NOTIF_DEFAULT_TARGETS = {
   'customer_edit':    ['admin'],
   'payment_received': ['admin', 'accountant'],
   'installment_due': ['admin', 'accountant'],
+  'travel_requirement': ['admin'],
   'vendor_paid':      ['admin', 'accountant'],
   'refund_given':     ['admin', 'accountant'],
   'document_upload':  ['admin', 'accountant'],
@@ -548,6 +549,21 @@ async function checkDateBasedReminders() {
     });
   }
 
+  const travelRequirementAlerts = typeof getUpcomingTravelRequirementAlerts === 'function'
+    ? getUpcomingTravelRequirementAlerts(STORE.packages || [], todayStr, 30)
+    : [];
+  if (travelRequirementAlerts.length) {
+    await addNotification({
+      type: 'travel_requirement',
+      icon: '🧳',
+      message: `<b>${travelRequirementAlerts.length}</b> upcoming package${travelRequirementAlerts.length === 1 ? '' : 's'} need travel-document attention`,
+      link: 'packages',
+      targetRoles: ['admin'],
+      priority: 'high',
+      dedupeKey: `travel_requirements_${todayStr}`
+    });
+  }
+
   /* ============================================================
      4. CUSTOMER DUE SUMMARY
      ============================================================ */
@@ -584,7 +600,7 @@ async function checkDateBasedReminders() {
       if (pkg.packageKind !== 'vacation' || !['Confirmed', 'Paid'].includes(pkg.status)) return;
       getVacationInstallmentBalances(pkg).forEach(item => {
         if (item.remaining <= 0 || !item.dueDate) return;
-        if (item.dueDate === sevenDaysStr || item.dueDate < todayStr) {
+        if (item.dueDate <= sevenDaysStr) {
           reminders.push({ pkg, item, overdue: item.dueDate < todayStr });
         }
       });

@@ -30,6 +30,162 @@ function isMyPackage(pkg) {
   return cu && pkg.userId === cu.uid;
 }
 
+function appendPackageActivity(pkg, type, message) {
+  const user = window.firebaseAuth?.currentUser;
+  const actorName = window.__cachedSettings?.userName
+    || user?.displayName
+    || user?.email?.split('@')[0]
+    || 'Team member';
+  const event = {
+    id: `activity_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+    type,
+    message,
+    actorName,
+    createdAt: Date.now()
+  };
+  return [...(Array.isArray(pkg.activityLog) ? pkg.activityLog : []), event].slice(-50);
+}
+
+function packageActivityDate(timestamp, date) {
+  const value = Number(timestamp);
+  const parsed = Number.isFinite(value) && value > 0
+    ? new Date(value)
+    : date ? new Date(`${String(date).slice(0, 10)}T00:00:00`) : null;
+  return parsed && Number.isFinite(parsed.getTime()) ? parsed.toLocaleString() : 'Date unavailable';
+}
+
+const PACKAGE_TRIP_CHECKLIST = [
+  { id: 'passport', label: 'Passport details and validity verified' },
+  { id: 'visa', label: 'Visa issued and documents checked' },
+  { id: 'ticket', label: 'Flight tickets issued' },
+  { id: 'hotel', label: 'Hotel booking confirmed' },
+  { id: 'transport', label: 'Airport transfer and transport confirmed' },
+  { id: 'briefing', label: 'Customer briefing and emergency contact shared' }
+];
+
+function getPackageTripChecklist(pkg) {
+  const saved = new Map((Array.isArray(pkg.travelChecklist) ? pkg.travelChecklist : [])
+    .filter(item => item && item.id !== undefined && item.id !== null)
+    .map(item => [String(item.id), item]));
+  return PACKAGE_TRIP_CHECKLIST.map(item => ({
+    ...item,
+    done: !!saved.get(item.id)?.done
+  }));
+}
+
+function renderPackageTripChecklist(pkg) {
+  const items = getPackageTripChecklist(pkg);
+  const completed = items.filter(item => item.done).length;
+  const canEdit = typeof canDo !== 'function' || canDo('canEditPackage');
+  return `<section class="package-trip-checklist" aria-label="Trip checklist">
+    <div class="package-trip-checklist-head">
+      <div><b>🧳 Trip checklist</b><small>Keep travel tasks in one place</small></div>
+      <span class="trip-checklist-progress-text">${completed}/${items.length} done</span>
+    </div>
+    <div class="trip-checklist-progress"><span style="width:${Math.round(completed / items.length * 100)}%"></span></div>
+    <div class="trip-checklist-items">${items.map(item => `
+      <label class="trip-checklist-item ${item.done ? 'is-complete' : ''}">
+        <input type="checkbox" ${item.done ? 'checked' : ''} ${canEdit ? '' : 'disabled'}
+          onchange="togglePackageTripChecklist('${esc(String(pkg.id))}', '${item.id}', this.checked)">
+        <span>${esc(item.label)}</span>
+      </label>`).join('')}</div>
+  </section>`;
+}
+
+async function togglePackageTripChecklist(packageId, itemId, checked) {
+  if (typeof canDo === 'function' && !canDo('canEditPackage')) {
+    toast('You do not have permission to update this checklist.', 'error');
+    return false;
+  }
+  const pkg = (STORE.packages || []).find(item => String(item.id) === String(packageId));
+  if (!pkg || !PACKAGE_TRIP_CHECKLIST.some(item => item.id === itemId)) {
+    toast('Package checklist is unavailable.', 'error');
+    return false;
+  }
+
+  const checkbox = document.querySelector(
+    `.package-details-modal input[onchange*="'${itemId}'"]`
+  );
+  const items = getPackageTripChecklist(pkg).map(item =>
+    item.id === itemId ? { ...item, done: !!checked } : item
+  );
+  pkg.travelChecklist = items.map(({ id, done }) => ({ id, done }));
+  pkg.updatedAt = Date.now();
+  try {
+    await dbSave(STORES.packages, pkg);
+    const updated = (STORE.packages || []).find(item => String(item.id) === String(packageId));
+    const checklist = document.querySelector('.package-details-modal .package-trip-checklist');
+    if (checklist && updated) {
+      const currentItems = getPackageTripChecklist(updated);
+      const completed = currentItems.filter(item => item.done).length;
+      const row = checklist.querySelector(`input[onchange*="'${itemId}'"]`)?.closest('.trip-checklist-item');
+      if (row) row.classList.toggle('is-complete', !!checked);
+      const progressText = checklist.querySelector('.trip-checklist-progress-text');
+      if (progressText) progressText.textContent = `${completed}/${currentItems.length} done`;
+      const progressBar = checklist.querySelector('.trip-checklist-progress > span');
+      if (progressBar) progressBar.style.width = `${Math.round(completed / currentItems.length * 100)}%`;
+    }
+    if (checkbox) checkbox.checked = !!checked;
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent('checklist_updated', 'package', packageId, `${itemId} checklist item ${checked ? 'completed' : 'reopened'}`);
+    }
+    return true;
+  } catch (error) {
+    if (checkbox) checkbox.checked = !checked;
+    console.error('Package checklist update failed:', error);
+    toast('Could not save this checklist update: ' + error.message, 'error');
+    return false;
+  }
+}
+
+function renderPackageActivityTimeline(pkg, customer) {
+  const events = (Array.isArray(pkg.activityLog) ? pkg.activityLog : []).map(event => ({
+    ...event,
+    timestamp: Number(event.createdAt) || 0,
+    kind: 'package'
+  }));
+  if (!events.length && pkg.createdAt) {
+    events.push({ type: 'package_created', message: 'Package created', actorName: '', timestamp: Number(pkg.createdAt) || 0, kind: 'package' });
+  }
+
+  (customer?.payments || []).filter(payment =>
+    String(payment.packageId || '') === String(pkg.id)
+  ).forEach(payment => events.push({
+    type: 'customer_payment',
+    message: `Customer payment received · ${fmt(payment.amount)}`,
+    actorName: payment.method || 'Customer collection',
+    timestamp: Number(payment.createdAt) || 0,
+    date: payment.date,
+    kind: 'payment'
+  }));
+  (STORE.vendors || []).forEach(vendor => {
+    (vendor.payments || []).filter(payment =>
+      String(payment.packageId || '') === String(pkg.id)
+    ).forEach(payment => events.push({
+      type: 'vendor_payment',
+      message: `Vendor payment recorded · ${fmt(payment.amount)}`,
+      actorName: [vendor.name, payment.category].filter(Boolean).join(' · '),
+      timestamp: Number(payment.createdAt) || 0,
+      date: payment.date,
+      kind: 'payment'
+    }));
+  });
+
+  const recent = events.sort((a, b) =>
+    (b.timestamp || new Date(`${String(b.date || '').slice(0, 10)}T00:00:00`).getTime() || 0)
+    - (a.timestamp || new Date(`${String(a.date || '').slice(0, 10)}T00:00:00`).getTime() || 0)
+  ).slice(0, 30);
+  return `<details class="package-activity" id="packageActivityTimeline">
+    <summary><span>🕘 Package activity</span><small>${recent.length} recent event${recent.length === 1 ? '' : 's'}</small></summary>
+    <div class="package-activity-list">${recent.map(event => `
+      <div class="package-activity-row">
+        <span class="package-activity-dot ${event.kind === 'payment' ? 'is-payment' : ''}"></span>
+        <div><b>${esc(event.message || 'Package updated')}</b><small>${esc(event.actorName || 'Team member')} · ${esc(packageActivityDate(event.timestamp, event.date))}</small></div>
+      </div>
+    `).join('') || '<div class="package-activity-empty">No activity recorded yet.</div>'}</div>
+  </details>`;
+}
+
 /* ⭐ হোটেল এবং রুম টাইপ অনুযায়ী ভেন্ডরের দাম খুঁজে বের করার ফাংশন */
 function getHotelVendorRate(hotelId, cityName, roomType) {
   if (!hotelId) return 0;
@@ -69,21 +225,180 @@ function searchPackages(q) {
   renderPackages();
 }
 
+function updatePackageStatusOptions() {
+  const select = $('pkgStatusFilter');
+  if (!select) return;
+  const selected = select.value || 'all';
+  const statuses = [...new Set((STORE.packages || []).map(pkg => String(pkg.status || 'Draft')))]
+    .sort((a, b) => a.localeCompare(b));
+  while (select.options.length > 1) select.remove(1);
+  statuses.forEach(status => {
+    const option = document.createElement('option');
+    option.value = status;
+    option.textContent = status;
+    select.appendChild(option);
+  });
+  select.value = statuses.includes(selected) ? selected : 'all';
+}
+
+function savePackageFilterView() {
+  const search = document.querySelector('#page-packages .search-global input');
+  promptSaveFilterView('packages', {
+    search: search ? search.value : pkgSearchQuery,
+    status: $('pkgStatusFilter')?.value || 'all'
+  }, 'pkgSavedViews');
+}
+
+function applyPackageFilterView(name) {
+  const filters = getSavedFilterView('packages', name);
+  if (!filters) return;
+  const search = document.querySelector('#page-packages .search-global input');
+  if (search) search.value = String(filters.search || '');
+  pkgSearchQuery = String(filters.search || '').toLowerCase();
+  const status = $('pkgStatusFilter');
+  if (status) {
+    const savedStatus = String(filters.status || 'all');
+    status.value = Array.from(status.options).some(option => option.value === savedStatus) ? savedStatus : 'all';
+  }
+  renderPackages();
+}
+
+function resetPackageFilters() {
+  const search = document.querySelector('#page-packages .search-global input');
+  if (search) search.value = '';
+  pkgSearchQuery = '';
+  if ($('pkgStatusFilter')) $('pkgStatusFilter').value = 'all';
+  if ($('pkgSavedViews')) $('pkgSavedViews').value = '';
+  renderPackages();
+}
+
 function globalSearchHandler(q) {
-  pkgSearchQuery = String(q || '').trim().toLowerCase();
-  if (!pkgSearchQuery) {
-    renderPackages();
+  const query = String(q || '').trim().toLowerCase();
+  const results = [];
+  const canSearch = page => typeof canAccessPage !== 'function' || canAccessPage(page);
+  const matches = values => values.some(value => String(value || '').toLowerCase().includes(query));
+
+  if (query) {
+    if (canSearch('packages')) {
+      (STORE.packages || []).filter(pkg => matches([
+        pkg.name, pkg.refNo, pkg.customerName, pkg.customerPhone, pkg.customerPassport,
+        pkg.destinationCity, pkg.destinationCountry
+      ])).slice(0, 7).forEach(pkg => results.push({
+        type: 'package', id: pkg.id, title: pkg.name || 'Untitled package',
+        subtitle: [pkg.refNo, pkg.customerName, pkg.customerPhone].filter(Boolean).join(' · ')
+      }));
+    }
+    if (canSearch('customers')) {
+      (STORE.customers || []).filter(customer => matches([
+        customer.customerName, customer.phone, customer.email, customer.passport
+      ])).slice(0, 7).forEach(customer => results.push({
+        type: 'customer', id: customer.id, title: customer.customerName || 'Customer',
+        subtitle: [customer.phone, customer.email].filter(Boolean).join(' · ')
+      }));
+    }
+    if (canSearch('vendors')) {
+      (STORE.vendors || []).filter(vendor => matches([
+        vendor.name, vendor.type, vendor.phone, vendor.email
+      ])).slice(0, 7).forEach(vendor => results.push({
+        type: 'vendor', id: vendor.id, title: vendor.name || 'Vendor',
+        subtitle: [vendor.type, vendor.phone].filter(Boolean).join(' · ')
+      }));
+    }
+  }
+  window.globalSearchResults = results.slice(0, 20);
+  renderGlobalSearchResults(query);
+}
+
+function renderGlobalSearchResults(query) {
+  const resultsEl = $('globalSearchResults');
+  if (!resultsEl) return;
+  const results = window.globalSearchResults || [];
+  if (!query) {
+    resultsEl.innerHTML = '<div class="global-search-hint"><span>⌕</span><div><b>Search across your workspace</b><small>Try a customer name, package reference or vendor phone</small></div></div>';
     return;
   }
-  nav('packages', document.querySelector('[data-page=packages]'));
+  if (!results.length) {
+    resultsEl.innerHTML = `<div class="global-search-empty">No results for “${esc(query)}”</div>`;
+    return;
+  }
+
+  const icons = { package: '🕋', customer: '👤', vendor: '🏢' };
+  const labels = { package: 'PACKAGE', customer: 'CUSTOMER', vendor: 'VENDOR' };
+  resultsEl.innerHTML = results.map((result, index) => `
+    <button type="button" class="global-search-result" role="option" aria-selected="${index === 0 ? 'true' : 'false'}"
+      onclick="openGlobalSearchResult('${result.type}', ${Number(result.id)})">
+      <span class="global-search-result-icon">${icons[result.type]}</span>
+      <span class="global-search-result-copy"><b>${esc(result.title)}</b><small>${esc(result.subtitle || 'Open record')}</small></span>
+      <span class="global-search-result-type">${labels[result.type]}</span>
+    </button>
+  `).join('');
+}
+
+function openGlobalSearch() {
+  const input = $('globalSearchInput');
+  if (!input) return;
+  input.value = '';
+  globalSearchHandler('');
+  openModal('globalSearchModal');
+  setTimeout(() => input.focus(), 0);
+}
+
+function closeGlobalSearch() {
+  closeModal('globalSearchModal');
+}
+
+function handleGlobalSearchKeydown(event) {
+  if (event.key === 'Escape') {
+    closeGlobalSearch();
+    return;
+  }
+  if (event.key === 'Enter') {
+    const first = (window.globalSearchResults || [])[0];
+    if (first) openGlobalSearchResult(first.type, Number(first.id));
+  }
+}
+
+async function openGlobalSearchResult(type, id) {
+  const routes = { package: 'packages', customer: 'customers', vendor: 'vendors' };
+  const page = routes[type];
+  if (!page || (typeof canAccessPage === 'function' && !canAccessPage(page))) {
+    if (typeof toast === 'function') toast('You do not have access to this record.', 'error');
+    return;
+  }
+  closeGlobalSearch();
+  if (type === 'package') {
+    await nav('packages', document.querySelector('[data-page=packages]'));
+    viewPackage(Number(id));
+  } else if (type === 'customer') {
+    openCustomerLedger(Number(id));
+  } else if (type === 'vendor') {
+    openVendorLedger(Number(id));
+  }
+}
+
+if (!window.globalSearchShortcutInstalled) {
+  document.addEventListener('keydown', event => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      openGlobalSearch();
+    }
+  });
+  window.globalSearchShortcutInstalled = true;
 }
 
 /* ==================== RENDER PACKAGES LIST ==================== */
 function renderPackages() {
   const el = $('packagesList');
   if (!el) return;
+  updatePackageStatusOptions();
+  populateSavedViewSelect('packages', 'pkgSavedViews');
 
   let list = STORE.packages.slice();
+
+  const statusFilter = $('pkgStatusFilter')?.value || 'all';
+  if (statusFilter !== 'all') {
+    list = list.filter(pkg => String(pkg.status || 'Draft') === statusFilter);
+  }
 
   if (pkgSearchQuery) {
     list = list.filter(p =>
@@ -100,7 +415,12 @@ function renderPackages() {
   list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
   if (!list.length) {
-    el.innerHTML = `<div class="empty"><div class="ic">🕋</div><div class="tx">${STORE.packages.length ? 'No packages match' : 'No packages yet — Create one'}</div></div>`;
+    const filtered = Boolean(pkgSearchQuery) || statusFilter !== 'all';
+    const message = STORE.packages.length
+      ? 'No packages match these filters'
+      : 'No packages yet — Create one';
+    el.innerHTML = `<div class="empty"><div class="ic">🕋</div><div class="tx">${message}</div>
+      ${filtered ? '<button class="btn btn-secondary btn-sm" onclick="resetPackageFilters()">Reset filters</button>' : ''}</div>`;
     return;
   }
 
@@ -141,6 +461,9 @@ function deletePackage(id) {
     if (idx < 0) return;
     STORE.packages.splice(idx, 1);
     await dbDelete(STORES.packages, id);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent('package_deleted', 'package', id, `Deleted package ${p.name || id}`);
+    }
     STORE.packages = await dbGetAll(STORES.packages);
     renderPackages();
     if (typeof renderDashboard === 'function') renderDashboard();
@@ -224,8 +547,15 @@ async function viewPackage(id) {
   const cls = (p.status || 'draft').toLowerCase().replace(/\s+/g, '-');
   const ownerName = getPackageOwnerName(p);
 
-  const sec = (title, items, renderer) =>
-    `<div style="margin-bottom:20px"><h4 style="font-size:12px;font-weight:800;color:var(--text-2);margin-bottom:10px;text-transform:uppercase;letter-spacing:1.2px">${title}</h4>${items.length ? items.map(renderer).join('') : '<div style="color:var(--text-3);font-size:12px;padding:8px">None</div>'}</div>`;
+  const sec = (title, items, renderer, id = '', collapsible = false) => {
+    const idAttr = id ? ` id="${id}"` : '';
+    const content = items.length
+      ? items.map(renderer).join('')
+      : '<div style="color:var(--text-3);font-size:12px;padding:8px">None</div>';
+    return collapsible
+      ? `<details${idAttr} class="package-content-disclosure"><summary>${title}<span>Show details</span></summary><div class="package-content-disclosure-body">${content}</div></details>`
+      : `<div${idAttr} style="margin-bottom:20px"><h4 style="font-size:12px;font-weight:800;color:var(--text-2);margin-bottom:10px;text-transform:uppercase;letter-spacing:1.2px">${title}</h4>${content}</div>`;
+  };
 
   /* Hotel card renderer */
   const hotelCard = async (h, cityName) => {
@@ -452,11 +782,11 @@ async function viewPackage(id) {
   }
   for (const h of (p.madinahHotels || [])) madinahRowsHtml += await hotelCard(h, 'Madinah');
   const staySectionsHtml = p.packageKind === 'vacation'
-    ? (makkahRowsHtml ? sec(`🏨 ${esc(p.destinationCity || 'Vacation')} Hotels`, [1], () => makkahRowsHtml) : '')
+    ? (makkahRowsHtml ? sec(`🏨 ${esc(p.destinationCity || 'Vacation')} Hotels`, [1], () => makkahRowsHtml, 'packageVacationHotels') : '')
     : normalizeHotelStayOrder(p.hotelStayOrder).map(city =>
       city === 'madinah'
-        ? (madinahRowsHtml ? sec('🕌 Madinah Hotels', [1], () => madinahRowsHtml) : '')
-        : (makkahRowsHtml ? sec('🕌 Makkah Hotels', [1], () => makkahRowsHtml) : '')
+        ? (madinahRowsHtml ? sec('🕌 Madinah Hotels', [1], () => madinahRowsHtml, 'packageMadinahHotels') : '')
+        : (makkahRowsHtml ? sec('🕌 Makkah Hotels', [1], () => makkahRowsHtml, 'packageMakkahHotels') : '')
     ).join('');
 
   /* Vendor payments */
@@ -497,6 +827,20 @@ async function viewPackage(id) {
   const totalCost = hotelCost + flightCost + transportCost + visaCost + serviceCost + ziyarahCost;
   const totalPaid = hotelPaid + flightPaid + transportPaid + visaPaid + servicePaid + ziyarahPaid;
   const totalDue = Math.max(0, totalCost - totalPaid);
+  const nextVendorPaymentCategory = [
+    { category: 'hotel', cost: hotelCost, paid: hotelPaid },
+    { category: 'flight', cost: flightCost, paid: flightPaid },
+    { category: 'transport', cost: transportCost, paid: transportPaid },
+    { category: 'visa', cost: visaCost, paid: visaPaid },
+    { category: 'service', cost: serviceCost, paid: servicePaid },
+    { category: 'ziyarah', cost: ziyarahCost, paid: ziyarahPaid }
+  ].find(item => Number(item.cost || 0) > Number(item.paid || 0))?.category || '';
+  const customerPaidProgress = Number(p.grandTotal) > 0
+    ? Math.min(100, Math.max(0, customerPaidForPkg / Number(p.grandTotal) * 100))
+    : 0;
+  const vendorPaidProgress = totalCost > 0
+    ? Math.min(100, Math.max(0, totalPaid / totalCost * 100))
+    : 0;
 
   /* ⭐ Helper: render one category card */
   const renderVendorCategory = (icon, label, category, cost, paid) => {
@@ -546,73 +890,72 @@ async function viewPackage(id) {
 
   /* ⭐ Vendor Payments Section — Flight excluded */
   const vendorCostButtons = `
-    <div style="padding:16px;background:var(--bg-2);border-radius:12px;margin-top:16px;border:1px solid var(--border)">
-
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;flex-wrap:wrap;gap:8px">
-        <h4 style="font-size:12.5px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--text-2);margin:0">
-          💸 Vendor Payments
-        </h4>
-        <span style="font-size:11px;font-weight:700;color:var(--text-3)">
-          Click any category to add payment
-        </span>
+    <div class="package-payment-panel" id="packagePaymentSummary">
+      <div class="package-payment-panel-head">
+        <h4>💸 Payment Summary</h4>
+        <span>Customer collection and vendor payments are shown separately</span>
       </div>
-
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px">
-        ${renderVendorCategory('🕌', 'Hotel', 'hotel', hotelCost, hotelPaid)}
-        ${renderVendorCategory('✈', 'Flight', 'flight', flightCost, flightPaid)}
-        ${renderVendorCategory('▣', 'Transport', 'transport', transportCost, transportPaid)}
-        ${renderVendorCategory('▤', 'Visa', 'visa', visaCost, visaPaid)}
-        ${renderVendorCategory('▦', 'Service', 'service', serviceCost, servicePaid)}
-        ${renderVendorCategory('★', 'Ziyarah', 'ziyarah', ziyarahCost, ziyarahPaid)}
+      <div class="package-financial-summaries">
+        <section class="package-financial-summary package-customer-summary">
+          <h5>👤 Customer</h5>
+          <div class="package-summary-values">
+            <div><span>Total sell</span><strong>${fmt(p.grandTotal || 0)}</strong></div>
+            <div><span>Paid</span><strong>${fmt(customerPaidForPkg)}</strong></div>
+            <div><span>Due</span><strong class="${customerDue > 0 ? 'is-due' : 'is-clear'}">${fmt(customerDue)}</strong></div>
+          </div>
+          <div class="package-summary-progress">
+            <div class="package-summary-progress-track" role="progressbar" aria-label="Customer payment progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(customerPaidProgress)}">
+              <span style="width:${customerPaidProgress}%"></span>
+            </div>
+            <small>${Math.round(customerPaidProgress)}% received</small>
+          </div>
+          ${paymentCustomer ? `<button type="button" class="btn btn-primary btn-sm package-summary-action" onclick="openPaymentModal('customer', ${Number(paymentCustomer.id)}, ${Number(p.id)})">💰 Record Collection</button>` : ''}
+        </section>
+        <section class="package-financial-summary package-vendor-summary">
+          <h5>🏢 Vendor</h5>
+          <div class="package-summary-values">
+            <div><span>Total cost</span><strong>${fmt(totalCost)}</strong></div>
+            <div><span>Paid</span><strong>${fmt(totalPaid)}</strong></div>
+            <div><span>Due</span><strong class="${totalDue > 0 ? 'is-due' : 'is-clear'}">${fmt(totalDue)}</strong></div>
+          </div>
+          <div class="package-summary-progress">
+            <div class="package-summary-progress-track" role="progressbar" aria-label="Vendor payment progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(vendorPaidProgress)}">
+              <span style="width:${vendorPaidProgress}%"></span>
+            </div>
+            <small>${Math.round(vendorPaidProgress)}% paid</small>
+          </div>
+          <button type="button" class="btn btn-sm package-summary-action ${nextVendorPaymentCategory ? 'package-vendor-pay-action' : 'btn-secondary'}" ${nextVendorPaymentCategory
+            ? `onclick="openVendorPaymentModal(${Number(p.id)}, '${nextVendorPaymentCategory}')"`
+            : 'disabled'}>${nextVendorPaymentCategory ? '💸 Pay Vendor' : '✓ Vendor Costs Paid'}</button>
+        </section>
       </div>
-
-      <div style="margin-top:14px;padding:14px;background:linear-gradient(135deg,var(--primary-bg),var(--card));border:2px solid var(--primary-light);border-radius:12px">
-        <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:1.2px;color:var(--primary);margin-bottom:10px;display:flex;align-items:center;gap:6px">
-          📊 Vendor Total Summary
+      <details class="package-vendor-categories" open>
+        <summary><span>Vendor payment categories</span><small>Choose a category to record payment</small></summary>
+        <div class="package-vendor-category-grid">
+          ${renderVendorCategory('🕌', 'Hotel', 'hotel', hotelCost, hotelPaid)}
+          ${renderVendorCategory('✈', 'Flight', 'flight', flightCost, flightPaid)}
+          ${renderVendorCategory('▣', 'Transport', 'transport', transportCost, transportPaid)}
+          ${renderVendorCategory('▤', 'Visa', 'visa', visaCost, visaPaid)}
+          ${renderVendorCategory('▦', 'Service', 'service', serviceCost, servicePaid)}
+          ${renderVendorCategory('★', 'Ziyarah', 'ziyarah', ziyarahCost, ziyarahPaid)}
         </div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center">
-          <div>
-            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Total Cost</div>
-            <div style="font-size:17px;font-weight:900;color:var(--blue)">${fmt(totalCost)}</div>
-          </div>
-          <div>
-            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Total Paid</div>
-            <div style="font-size:17px;font-weight:900;color:var(--green)">${fmt(totalPaid)}</div>
-          </div>
-          <div>
-            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Total Due</div>
-            <div style="font-size:17px;font-weight:900;color:${totalDue > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(totalDue)}</div>
-          </div>
-        </div>
-        <div style="font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:1.2px;color:var(--primary);margin:18px 0 10px;display:flex;align-items:center;gap:6px">
-          👤 Customer Total Summary
-        </div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;text-align:center">
-          <div>
-            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Total Sell</div>
-            <div style="font-size:17px;font-weight:900;color:var(--blue)">${fmt(p.grandTotal || 0)}</div>
-          </div>
-          <div>
-            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Customer Paid</div>
-            <div style="font-size:17px;font-weight:900;color:var(--green)">${fmt(customerPaidForPkg)}</div>
-          </div>
-          <div>
-            <div style="font-size:9.5px;font-weight:800;color:var(--text-3);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px">Customer Due</div>
-            <div style="font-size:17px;font-weight:900;color:${customerDue > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(customerDue)}</div>
-          </div>
-        </div>
-      </div>
-
+      </details>
     </div>
   `;
 
   const html = `<div class="modal-bg act">
-    <div class="modal wide">
+    <div class="modal wide package-details-modal">
       <div class="modal-head">
         <h2>${p.packageKind === 'vacation' ? '🏖️' : '🕋'} Package Details ${p.refNo ? `<span style="font-size:11px;color:var(--text-3);font-weight:600;margin-left:8px">${esc(p.refNo)}</span>` : ''}</h2>
         <button class="close-btn" onclick="this.closest('.modal-bg').remove()">✕</button>
       </div>
       <div class="modal-body">
+        <div class="package-sticky-financial-summary" aria-label="Payment summary">
+          <div><span>Customer paid</span><strong>${fmt(customerPaidForPkg)}</strong></div>
+          <div><span>Customer due</span><strong class="${customerDue > 0 ? 'is-due' : 'is-clear'}">${fmt(customerDue)}</strong></div>
+          <div><span>Vendor paid</span><strong>${fmt(totalPaid)}</strong></div>
+          <div><span>Vendor due</span><strong class="${totalDue > 0 ? 'is-due' : 'is-clear'}">${fmt(totalDue)}</strong></div>
+        </div>
         <div style="padding:20px;background:linear-gradient(135deg,var(--primary-bg),var(--card));border-radius:14px;margin-bottom:20px;border:1px solid var(--primary-light)">
           <h3 style="font-size:20px;font-weight:800;margin-bottom:8px">${esc(p.name)}</h3>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
@@ -626,20 +969,16 @@ async function viewPackage(id) {
           <div style="font-size:12.5px;color:var(--text-2);margin-top:6px">👤 Customer: <b>${esc(p.customerName)}</b>${p.customerPhone ? ' · 📞 ' + esc(p.customerPhone) : ''}</div>
         </div>
 
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px">
-          <div style="padding:16px;border-radius:14px;background:linear-gradient(135deg,#f97316,#ea580c);color:#fff">
-            <div style="font-size:11px;opacity:.9;text-transform:uppercase;font-weight:800;margin-bottom:8px">👤 Customer</div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Sell:</span><b>${fmt(p.grandTotal)}</b></div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Paid:</span><b>${fmt(customerPaidForPkg)}</b></div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;padding-top:6px;border-top:1px solid rgba(255,255,255,.3)"><span>Due:</span><b>${fmt(customerDue)}</b></div>
-          </div>
-          <div style="padding:16px;border-radius:14px;background:linear-gradient(135deg,#3b82f6,#2563eb);color:#fff">
-            <div style="font-size:11px;opacity:.9;text-transform:uppercase;font-weight:800;margin-bottom:8px">🏢 Vendor</div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Cost:</span><b>${fmt(p.totalVendorCost || 0)}</b></div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px"><span>Paid:</span><b>${fmt(vendorPaidForPkg)}</b></div>
-            <div style="display:flex;justify-content:space-between;font-size:12.5px;padding-top:6px;border-top:1px solid rgba(255,255,255,.3)"><span>Due:</span><b>${fmt(vendorDuePkg)}</b></div>
-          </div>
-        </div>
+        <nav class="package-section-nav" aria-label="Package sections">
+          <button type="button" onclick="jumpToPackageSection('packagePaymentSummary')">💰 Summary</button>
+          <button type="button" onclick="jumpToPackageSection('packageHotelAllocation')">🏨 Hotels</button>
+          <button type="button" onclick="jumpToPackageSection('packageItinerary')">📅 Itinerary</button>
+          <button type="button" onclick="jumpToPackageSection('packageInclusions')">✅ Inclusions</button>
+          <button type="button" onclick="jumpToPackageSection('packageExclusions')">✕ Exclusions</button>
+        </nav>
+
+        ${hotelVendorBreakdown}
+        ${vendorCostButtons}
 
         ${staySectionsHtml}
         ${installmentScheduleHtml}
@@ -648,11 +987,11 @@ async function viewPackage(id) {
         ${sec('▣ Transports', p.transports || [], transportRow)}
         ${sec('Visa', p.visas || [], v => simpleRow('▤', v.name, '', Number(v.priceAdult || v.price || 0) * visaPaxTotal))}
         ${sec('Services', p.services || [], s => simpleRow('▦', s.name, [s.kind, s.priceType === 'per_person' ? 'Per person' : 'Per group'].filter(Boolean).join(' · '), (s.price || 0) * (s.priceType === 'per_group' ? 1 : paxTotal)))}
-        ${sec('📅 Itinerary', itineraryHtml ? [1] : [], () => itineraryHtml)}
-        ${sec('✅ Inclusions', inclusionsHtml ? [1] : [], () => inclusionsHtml)}
-        ${sec('✕ Exclusions', exclusionsHtml ? [1] : [], () => exclusionsHtml)}
-        ${hotelVendorBreakdown}
-        ${vendorCostButtons}
+        ${sec('📅 Itinerary', itineraryHtml ? [1] : [], () => itineraryHtml, 'packageItinerary', true)}
+        ${sec('✅ Inclusions', inclusionsHtml ? [1] : [], () => inclusionsHtml, 'packageInclusions', true)}
+        ${sec('✕ Exclusions', exclusionsHtml ? [1] : [], () => exclusionsHtml, 'packageExclusions', true)}
+        ${renderPackageTripChecklist(p)}
+        ${renderPackageActivityTimeline(p, paymentCustomer)}
 
         <div style="padding:20px;background:var(--bg-2);border-radius:14px;margin-top:16px;border:1px solid var(--border);display:none" id="adminCostSection">
           <div style="display:flex;justify-content:space-between;padding:6px 0;font-size:13px;color:var(--text-2)"><span>Customer Sell (Sub Total)</span><span style="font-weight:700;color:var(--text)">${fmt(p.subTotal)}</span></div>
@@ -688,6 +1027,24 @@ async function viewPackage(id) {
 }
 
 /* ==================== ADMIN COST TOGGLE ==================== */
+function jumpToPackageSection(id) {
+  const target = document.getElementById(id);
+  const modalBody = target?.closest('.package-details-modal .modal-body');
+  if (!target || !modalBody) return;
+  if (target.tagName === 'DETAILS' && target.classList.contains('package-content-disclosure')) {
+    target.open = true;
+  }
+
+  const stickySummary = modalBody.querySelector('.package-sticky-financial-summary');
+  const offset = stickySummary ? stickySummary.offsetHeight : 0;
+  const top = modalBody.scrollTop
+    + target.getBoundingClientRect().top
+    - modalBody.getBoundingClientRect().top
+    - offset
+    - 8;
+  modalBody.scrollTo({ top, behavior: 'smooth' });
+}
+
 function toggleAdminCost() {
   const sec = $('adminCostSection');
   const btn = $('toggleAdminBtn');

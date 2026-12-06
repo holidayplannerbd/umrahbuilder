@@ -3,6 +3,7 @@
    ============================================================ */
 
 let accountsResetAt = 0;
+let staffAuditCache = [];
 
 function accountsTimestamp(value) {
   if (value === undefined || value === null || value === '') return null;
@@ -81,12 +82,14 @@ async function saveRefunds() {
 
 /* ⭐ Helper: Dynamic vendor cost */
 function getPackageVendorCost(p) {
-  return (p.vendorHotelCost || 0) +
-         (p.vendorFlightCost || 0) +
-         (p.vendorTransportCost || 0) +
-         (p.vendorServiceCost || 0) +
-         (p.vendorZiyarahCost || 0) +
-         (p.vendorVisaCost || 0);
+  return [
+    p.vendorHotelCost,
+    p.vendorFlightCost,
+    p.vendorTransportCost,
+    p.vendorServiceCost,
+    p.vendorZiyarahCost,
+    p.vendorVisaCost
+  ].reduce((total, value) => total + (Number(value) || 0), 0);
 }
 
 /* ==================== CALC ACCOUNTS TOTALS ==================== */
@@ -180,6 +183,14 @@ async function renderAccounts() {
   }
 
   const t = calcAccountsTotals();
+  renderAccountantDashboardSnapshot(t);
+  const isAdminUser = typeof isAdmin === 'function' && isAdmin();
+  ['businessBackupButton', 'businessRestoreButton'].forEach(id => {
+    const button = document.getElementById(id);
+    if (button) button.style.display = isAdminUser ? 'inline-flex' : 'none';
+  });
+  const auditCard = document.getElementById('staffAuditCard');
+  if (auditCard) auditCard.style.display = isAdminUser ? '' : 'none';
 
   const set = (id, val) => {
     const e = document.getElementById(id);
@@ -202,10 +213,191 @@ async function renderAccounts() {
       : 'Real-time financial summary';
   }
 
+  populateSavedViewSelect('accounts_customer_due', 'accCustomerDueSavedViews');
+  populateSavedViewSelect('accounts_vendor_due', 'accVendorDueSavedViews');
   renderAccountsCustomerDue();
   renderAccountsVendorDue();
   renderAccountsRefundHistory();
   return true;
+}
+
+function toggleCashFlowForecast() {
+  const body = document.getElementById('cashflowForecastBody');
+  const button = document.querySelector('#cashflowForecastCard .an-card-head button');
+  if (!body) return;
+  const opening = body.style.display === 'none';
+  body.style.display = opening ? '' : 'none';
+  if (button) button.textContent = opening ? 'Hide forecast' : 'Show forecast';
+  if (opening) renderCashFlowForecast();
+}
+
+function renderCashFlowForecast() {
+  const todayDate = today();
+  const endDate = new Date(`${todayDate}T00:00:00`);
+  endDate.setDate(endDate.getDate() + 30);
+  const endDateString = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
+  const packagePaid = new Map();
+  const advanceRecorded = new Set();
+  const vendorPaid = new Map();
+
+  (STORE.customers || []).forEach(customer => (customer.payments || []).forEach(payment => {
+    if (payment.packageId === undefined || payment.packageId === null) return;
+    const id = String(payment.packageId);
+    packagePaid.set(id, (packagePaid.get(id) || 0) + Math.max(0, Number(payment.amount) || 0));
+    if (payment.isAdvance) advanceRecorded.add(id);
+  }));
+  (STORE.vendors || []).forEach(vendor => (vendor.payments || []).forEach(payment => {
+    if (payment.packageId === undefined || payment.packageId === null) return;
+    const id = String(payment.packageId);
+    vendorPaid.set(id, (vendorPaid.get(id) || 0) + Math.max(0, Number(payment.amount) || 0));
+  }));
+
+  const inflows = [];
+  const outflows = [];
+  const isValidDateKey = value => {
+    const dateKey = String(value || '');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+    const date = new Date(`${dateKey}T00:00:00`);
+    return Number.isFinite(date.getTime())
+      && `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` === dateKey;
+  };
+  (STORE.packages || []).forEach(pkg => {
+    const status = String(pkg.status || '').trim().toLowerCase();
+    if (status === 'cancelled' || ['draft', 'quote', 'follow-up'].includes(status)) return;
+    const tripDate = String(pkg.checkIn || pkg.start || '');
+    const parsedTripDate = /^\d{4}-\d{2}-\d{2}$/.test(tripDate)
+      ? new Date(`${tripDate}T00:00:00`)
+      : null;
+    if (!parsedTripDate || !Number.isFinite(parsedTripDate.getTime())
+      || `${parsedTripDate.getFullYear()}-${String(parsedTripDate.getMonth() + 1).padStart(2, '0')}-${String(parsedTripDate.getDate()).padStart(2, '0')}` !== tripDate) return;
+    const effectiveTripDate = tripDate < todayDate ? todayDate : tripDate;
+    const total = Math.max(0, Number(pkg.grandTotal) || 0);
+    const paid = (packagePaid.get(String(pkg.id)) || 0)
+      + (advanceRecorded.has(String(pkg.id)) ? 0 : Math.max(0, Number(pkg.advanceAmount) || 0));
+    const remaining = Math.max(0, total - paid);
+
+    const hasInstallmentSchedule = pkg.packageKind === 'vacation'
+      && Array.isArray(pkg.installments) && pkg.installments.length > 0;
+    let remainingPaid = paid;
+    const schedule = hasInstallmentSchedule
+      ? pkg.installments.slice().sort((a, b) => String(a.dueDate || '').localeCompare(String(b.dueDate || '')))
+        .map(item => {
+          const amount = Math.max(0, Number(item.amount) || 0);
+          const allocated = Math.min(amount, remainingPaid);
+          remainingPaid -= allocated;
+          return { ...item, remaining: Math.max(0, amount - allocated) };
+        })
+      : [];
+    if (hasInstallmentSchedule) {
+      schedule.filter(item => item.remaining > 0 && isValidDateKey(item.dueDate) && item.dueDate <= endDateString)
+        .forEach(item => inflows.push({
+          date: item.dueDate < todayDate ? todayDate : item.dueDate,
+          label: `${pkg.customerName || 'Customer'} · ${item.label || pkg.name || 'Installment'}`,
+          amount: Number(item.remaining) || 0,
+          overdue: item.dueDate < todayDate
+        }));
+    } else if (remaining > 0 && effectiveTripDate <= endDateString) {
+      inflows.push({
+        date: effectiveTripDate,
+        label: `${pkg.customerName || 'Customer'} · ${pkg.name || 'Package balance'}`,
+        amount: remaining,
+        overdue: tripDate < todayDate
+      });
+    }
+
+    const vendorCost = Math.max(0, Number(getPackageVendorCost(pkg)) || 0);
+    const vendorBalance = Math.max(0, vendorCost - (vendorPaid.get(String(pkg.id)) || 0));
+    if (vendorBalance > 0 && effectiveTripDate <= endDateString) {
+      outflows.push({
+        date: effectiveTripDate,
+        label: `${pkg.name || 'Package'} · ${pkg.customerName || 'Customer'}`,
+        amount: vendorBalance,
+        overdue: tripDate < todayDate
+      });
+    }
+  });
+
+  const inflowTotal = inflows.reduce((sum, item) => sum + item.amount, 0);
+  const outflowTotal = outflows.reduce((sum, item) => sum + item.amount, 0);
+  const summary = document.getElementById('cashflowForecastSummary');
+  const inflowList = document.getElementById('cashflowForecastInflow');
+  const outflowList = document.getElementById('cashflowForecastOutflow');
+  if (summary) summary.innerHTML = `
+    <div><span>Expected receipts</span><b>${fmt(inflowTotal)}</b></div>
+    <div><span>Expected vendor payments</span><b>${fmt(outflowTotal)}</b></div>
+    <div class="${inflowTotal - outflowTotal < 0 ? 'is-negative' : ''}"><span>Estimated net</span><b>${fmt(inflowTotal - outflowTotal)}</b></div>`;
+  const renderItems = items => items.sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 8).map(item => `
+      <div class="cashflow-forecast-row">
+        <div><b>${esc(item.label)}</b><small>${item.overdue ? 'Overdue · now' : esc(item.date)}</small></div>
+        <strong>${fmt(item.amount)}</strong>
+      </div>`).join('') || '<div class="cashflow-forecast-empty">No scheduled amounts in this period.</div>';
+  if (inflowList) inflowList.innerHTML = renderItems(inflows);
+  if (outflowList) outflowList.innerHTML = renderItems(outflows);
+}
+
+async function loadStaffAuditLog() {
+  if (typeof isAdmin !== 'function' || !isAdmin()) {
+    toast('Only an admin can view the staff activity log.', 'error');
+    return false;
+  }
+  const list = document.getElementById('staffAuditList');
+  if (list) list.innerHTML = '<div class="audit-log-empty">Loading recent activity…</div>';
+  try {
+    staffAuditCache = await dbGetRecent(STORES.auditLogs, 100);
+    renderStaffAuditLog();
+    return true;
+  } catch (error) {
+    console.error('Could not load staff activity log:', error);
+    if (list) list.innerHTML = '<div class="audit-log-empty">Activity could not be loaded.</div>';
+    toast('Could not load staff activity: ' + error.message, 'error');
+    return false;
+  }
+}
+
+function renderStaffAuditLog() {
+  const list = document.getElementById('staffAuditList');
+  if (!list) return;
+  const filter = document.getElementById('staffAuditFilter')?.value || 'all';
+  const records = staffAuditCache.filter(record =>
+    filter === 'all' || record.entityType === filter
+  );
+  list.innerHTML = records.length ? records.map(record => `
+    <article class="audit-log-row">
+      <span class="audit-log-icon" aria-hidden="true">${record.entityType === 'package' ? '📦' : record.entityType === 'customer' ? '👤' : record.entityType === 'followup' ? '🔔' : record.entityType === 'refund' ? '♻️' : '💳'}</span>
+      <div><b>${esc(record.summary || 'Record updated')}</b><small>${esc(record.actorName || 'Team member')} · ${esc(record.role || 'unknown')} · ${esc(record.entityType || 'record')}</small></div>
+      <time>${esc(packageActivityDate(record.createdAt))}</time>
+    </article>`).join('') : '<div class="audit-log-empty">No activity found for this filter.</div>';
+}
+
+function renderAccountantDashboardSnapshot(totals) {
+  const panel = document.getElementById('accountantDashboardSnapshot');
+  if (!panel) return;
+  const accountant = typeof isAccountant === 'function' && isAccountant();
+  panel.style.display = accountant ? '' : 'none';
+  if (!accountant) return;
+
+  const todayDate = today();
+  const set = (id, value) => {
+    const element = document.getElementById(id);
+    if (element) element.textContent = value;
+  };
+  const customerReceived = (STORE.customers || []).reduce((sum, customer) =>
+    sum + (customer.payments || []).reduce((paid, payment) =>
+      paid + (String(payment.date || '').slice(0, 10) === todayDate
+        ? Math.max(0, Number(payment.amount) || 0)
+        : 0), 0), 0);
+  const vendorPaid = (STORE.vendors || []).reduce((sum, vendor) =>
+    sum + (vendor.payments || []).reduce((paid, payment) =>
+      paid + (String(payment.date || '').slice(0, 10) === todayDate
+        ? Math.max(0, Number(payment.amount) || 0)
+        : 0), 0), 0);
+
+  set('accountantSnapshotDate', new Date(`${todayDate}T00:00:00`).toLocaleDateString());
+  set('accountantReceivedToday', fmt(customerReceived));
+  set('accountantVendorPaidToday', fmt(vendorPaid));
+  set('accountantCustomerDue', fmt(totals.customerDue));
+  set('accountantVendorDue', fmt(totals.vendorDue));
 }
 
 async function resetAccountsPeriod() {
@@ -297,17 +489,38 @@ function renderAccountsCustomerDue() {
     }
   });
 
-  rows.sort((a, b) => b.due - a.due);
-
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-3)">No active packages yet</td></tr>';
+  const query = (document.getElementById('accCustomerDueSearch')?.value || '').trim().toLowerCase();
+  const statusFilter = document.getElementById('accCustomerDueStatus')?.value || 'all';
+  const sortBy = document.getElementById('accCustomerDueSort')?.value || 'due_desc';
+  const visibleRows = rows.filter(row => {
+    const matchesQuery = !query
+      || String(row.customerName || '').toLowerCase().includes(query)
+      || String(row.customerPhone || '').toLowerCase().includes(query);
+    const matchesStatus = statusFilter === 'all'
+      || (statusFilter === 'due' ? row.due > 0 : row.due <= 0);
+    return matchesQuery && matchesStatus;
+  });
+  visibleRows.sort((a, b) => sortBy === 'name_asc'
+    ? String(a.customerName || '').localeCompare(String(b.customerName || ''))
+    : sortBy === 'due_asc' ? a.due - b.due : b.due - a.due);
+  const count = document.getElementById('accCustomerDueCount');
+  if (count) count.textContent = `${visibleRows.length} of ${rows.length}`;
+  if (!visibleRows.length) {
+    tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--text-3)">${rows.length ? 'No customers match these filters' : 'No active packages yet'}</td></tr>`;
     return;
   }
 
   let totalBill = 0, totalPaid = 0, totalDue = 0;
-  rows.forEach(r => { totalBill += r.bill; totalPaid += r.paid; totalDue += r.due; });
+  visibleRows.forEach(r => { totalBill += r.bill; totalPaid += r.paid; totalDue += r.due; });
+  const totalLabel = visibleRows.length < rows.length ? 'FILTERED TOTAL' : 'TOTAL';
 
-  tbody.innerHTML = rows.map(r => `
+  tbody.innerHTML = visibleRows.map(r => {
+    const customer = STORE.customers.find(item => String(item.id) === String(r.customerId))
+      || STORE.customers.find(item => r.customerPhone && String(item.phone || '') === String(r.customerPhone));
+    const action = r.due > 0 && customer
+      ? `<button class="btn btn-primary btn-xs" onclick="event.stopPropagation();openPaymentModal('customer', ${Number(customer.id)})">Collect</button>`
+      : '<span style="color:var(--text-3)">—</span>';
+    return `
     <tr style="cursor:pointer" onclick="openCustomerLedger(${r.customerId || 'null'}, '${esc(r.customerPhone)}')">
       <td>
         <div class="cell-main" style="color:var(--primary);font-weight:800">${esc(r.customerName)}</div>
@@ -322,13 +535,16 @@ function renderAccountsCustomerDue() {
           ? `<span class="status-badge warning">⏳ Due</span>`
           : `<span class="status-badge active">✓ Clear</span>`}
       </td>
+      <td>${action}</td>
     </tr>
-  `).join('') + `
+  `;
+  }).join('') + `
     <tr style="background:var(--bg-2);font-weight:900">
-      <td colspan="2" style="text-align:right;color:var(--text-2)">TOTAL</td>
+      <td colspan="2" style="text-align:right;color:var(--text-2)">${totalLabel}</td>
       <td>${fmt(totalBill)}</td>
       <td style="color:var(--green)">${fmt(totalPaid)}</td>
       <td style="color:var(--red)">${fmt(totalDue)}</td>
+      <td></td>
       <td></td>
     </tr>
   `;
@@ -368,19 +584,36 @@ function renderAccountsVendorDue() {
     }
   });
 
-  rows.sort((a, b) => b.due - a.due);
-
-  if (!rows.length) {
-    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;padding:24px;color:var(--text-3)">No vendor bills yet</td></tr>';
+  const query = (document.getElementById('accVendorDueSearch')?.value || '').trim().toLowerCase();
+  const typeFilter = document.getElementById('accVendorDueType')?.value || 'all';
+  const statusFilter = document.getElementById('accVendorDueStatus')?.value || 'all';
+  const sortBy = document.getElementById('accVendorDueSort')?.value || 'due_desc';
+  const visibleRows = rows.filter(row => {
+    const matchesQuery = !query
+      || String(row.vendorName || '').toLowerCase().includes(query)
+      || String(row.vendorType || '').toLowerCase().includes(query);
+    const matchesType = typeFilter === 'all' || row.vendorType === typeFilter;
+    const matchesStatus = statusFilter === 'all'
+      || (statusFilter === 'due' ? row.due > 0 : row.due <= 0);
+    return matchesQuery && matchesType && matchesStatus;
+  });
+  visibleRows.sort((a, b) => sortBy === 'name_asc'
+    ? String(a.vendorName || '').localeCompare(String(b.vendorName || ''))
+    : sortBy === 'due_asc' ? a.due - b.due : b.due - a.due);
+  const count = document.getElementById('accVendorDueCount');
+  if (count) count.textContent = `${visibleRows.length} of ${rows.length}`;
+  if (!visibleRows.length) {
+    tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--text-3)">${rows.length ? 'No vendors match these filters' : 'No vendor bills yet'}</td></tr>`;
     return;
   }
 
   const typeIcons = { hotel: '🕌', transport: '▣', visa: '▤', ziyarah: '★', service: '▦', other: '📦' };
 
   let totalBill = 0, totalPaid = 0, totalDue = 0;
-  rows.forEach(r => { totalBill += r.bill; totalPaid += r.paid; totalDue += r.due; });
+  visibleRows.forEach(r => { totalBill += r.bill; totalPaid += r.paid; totalDue += r.due; });
+  const totalLabel = visibleRows.length < rows.length ? 'FILTERED TOTAL' : 'TOTAL';
 
-  tbody.innerHTML = rows.map(r => `
+  tbody.innerHTML = visibleRows.map(r => `
     <tr style="cursor:pointer" onclick="openVendorLedger(${r.vendorId})">
       <td>
         <div class="cell-main" style="color:var(--primary);font-weight:800">${typeIcons[r.vendorType] || '🏢'} ${esc(r.vendorName)}</div>
@@ -394,16 +627,66 @@ function renderAccountsVendorDue() {
           ? `<span class="status-badge warning">⏳ Pending</span>`
           : `<span class="status-badge active">✓ Clear</span>`}
       </td>
+      <td>${r.due > 0
+        ? `<button class="btn btn-primary btn-xs" onclick="event.stopPropagation();openPaymentModal('vendor', ${Number(r.vendorId)})">Pay</button>`
+        : '<span style="color:var(--text-3)">—</span>'}</td>
     </tr>
   `).join('') + `
     <tr style="background:var(--bg-2);font-weight:900">
-      <td style="text-align:right;color:var(--text-2)">TOTAL</td>
+      <td style="text-align:right;color:var(--text-2)">${totalLabel}</td>
       <td>${fmt(totalBill)}</td>
       <td style="color:var(--green)">${fmt(totalPaid)}</td>
       <td style="color:var(--red)">${fmt(totalDue)}</td>
       <td></td>
+      <td></td>
     </tr>
   `;
+}
+
+function resetAccountsDueFilters(type) {
+  const prefix = type === 'vendor' ? 'accVendorDue' : 'accCustomerDue';
+  ['Search', 'Type', 'Status', 'Sort'].forEach(suffix => {
+    const field = document.getElementById(prefix + suffix);
+    if (field) field.value = suffix === 'Status' || suffix === 'Type'
+      ? 'all'
+      : suffix === 'Sort' ? 'due_desc' : '';
+  });
+  const savedViews = document.getElementById(prefix + 'SavedViews');
+  if (savedViews) savedViews.value = '';
+  if (type === 'vendor') renderAccountsVendorDue();
+  else renderAccountsCustomerDue();
+}
+
+function saveAccountsDueView(type) {
+  const prefix = type === 'vendor' ? 'accVendorDue' : 'accCustomerDue';
+  const suffixes = type === 'vendor'
+    ? ['Search', 'Type', 'Status', 'Sort']
+    : ['Search', 'Status', 'Sort'];
+  const filters = {};
+  suffixes.forEach(suffix => {
+    const field = document.getElementById(prefix + suffix);
+    if (field) filters[suffix] = field.value;
+  });
+  promptSaveFilterView(`accounts_${type}_due`, filters, `${prefix}SavedViews`);
+}
+
+function applyAccountsDueView(type, name) {
+  const filters = getSavedFilterView(`accounts_${type}_due`, name);
+  if (!filters) return;
+  const prefix = type === 'vendor' ? 'accVendorDue' : 'accCustomerDue';
+  const suffixes = type === 'vendor'
+    ? ['Search', 'Type', 'Status', 'Sort']
+    : ['Search', 'Status', 'Sort'];
+  suffixes.forEach(suffix => {
+    const field = document.getElementById(prefix + suffix);
+    if (!field || !Object.prototype.hasOwnProperty.call(filters, suffix)) return;
+    const value = String(filters[suffix]);
+    if (field.tagName === 'SELECT' &&
+        !Array.from(field.options).some(option => option.value === value)) return;
+    field.value = value;
+  });
+  if (type === 'vendor') renderAccountsVendorDue();
+  else renderAccountsCustomerDue();
 }
 
 /* ==================== REFUND HISTORY ==================== */
@@ -587,6 +870,10 @@ async function saveRefund() {
 
     refundsCache.push(refund);
     await saveRefunds();
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent('refund_recorded', 'refund', refund.id,
+        `Refund recorded · ${fmt(amount)} · ${customer?.customerName || 'Customer'}`);
+    }
 
     if (pkg) {
       pkg.status = 'Cancelled';

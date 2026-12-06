@@ -21,6 +21,7 @@ const STORES = {
   followups: 'followups',
   dailyLeadEntries: 'dailyLeadEntries',
   images: 'images',
+  auditLogs: 'auditLogs',
   settings: 'settings',
   userProfiles: 'userProfiles'
 };

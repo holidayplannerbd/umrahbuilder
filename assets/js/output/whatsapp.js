@@ -11,6 +11,8 @@ function sharePackageWhatsApp(id) {
   $('waPkgId').value = id;
   $('waPkgName').textContent = p.name || 'Untitled Package';
   $('waPhoneInput').value = p.customerPhone || '';
+  $('waTemplateSelect').value = 'quotation';
+  updateWhatsAppMessagePreview();
   clearAllErrors();
   openModal('whatsappShareModal');
 }
@@ -63,6 +65,31 @@ function buildWhatsAppMessage(p) {
   return msg;
 }
 
+function buildWhatsAppTemplateMessage(pkg, template) {
+  const name = pkg.customerName || 'Customer';
+  const start = pkg.checkIn || pkg.start || '—';
+  const due = Math.max(0, Number(pkg.grandTotal || 0) - getPackagePaid(pkg));
+  if (template === 'booking') {
+    return `আসসালামু আলাইকুম ${name},\n\nআপনার ${pkg.name || 'travel package'} booking confirm করা হয়েছে।\n📅 Travel date: ${start}\n🔖 Reference: ${pkg.refNo || '—'}\n💰 Package total: ${fmt(pkg.grandTotal)}\n\nকোনো তথ্য পরিবর্তন হলে আমাদের জানাবেন। ধন্যবাদ!`;
+  }
+  if (template === 'payment') {
+    return `আসসালামু আলাইকুম ${name},\n\nআপনার ${pkg.name || 'travel package'}-এর বকেয়া পরিমাণ ${fmt(due)}।\n🔖 Reference: ${pkg.refNo || '—'}\n📅 Travel date: ${start}\n\nপেমেন্টের সময়/পদ্ধতি নিশ্চিত করতে আমাদের সঙ্গে যোগাযোগ করুন। ধন্যবাদ!`;
+  }
+  if (template === 'travel') {
+    return `আসসালামু আলাইকুম ${name},\n\nআপনার ${pkg.name || 'travel package'}-এর যাত্রা ${start} তারিখে।\n🔖 Reference: ${pkg.refNo || '—'}\n\nযাত্রার আগে passport, visa ও ticket সঙ্গে রাখুন; airport-এ নির্ধারিত সময়ের আগে পৌঁছান। জরুরি সহায়তার জন্য আমাদের নম্বরে যোগাযোগ করুন। শুভযাত্রা!`;
+  }
+  return buildWhatsAppMessage(pkg);
+}
+
+function updateWhatsAppMessagePreview() {
+  const id = Number($('waPkgId')?.value);
+  const pkg = (STORE.packages || []).find(item => String(item.id) === String(id));
+  const preview = $('waMessagePreview');
+  if (!pkg || !preview) return;
+  const template = $('waTemplateSelect')?.value || 'quotation';
+  preview.value = buildWhatsAppTemplateMessage(pkg, template);
+}
+
 /* ==================== NORMALIZE PHONE ==================== */
 function normalizeWaPhone(raw) {
   let phone = String(raw || '').replace(/\D/g, '');
@@ -90,7 +117,7 @@ function waJustMessage() {
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
 
-  const msg = buildWhatsAppMessage(p);
+  const msg = $('waMessagePreview')?.value.trim() || buildWhatsAppTemplateMessage(p, $('waTemplateSelect')?.value || 'quotation');
   const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
   window.open(url, '_blank');
 
@@ -160,7 +187,7 @@ async function waWithPDF() {
         await navigator.share({
           files: [file],
           title: p.name || 'Umrah Package',
-          text: buildWhatsAppMessage(p)
+          text: $('waMessagePreview')?.value.trim() || buildWhatsAppTemplateMessage(p, $('waTemplateSelect')?.value || 'quotation')
         });
         shared = true;
         toast('✅ WhatsApp-এ PDF শেয়ার হয়েছে');
@@ -171,7 +198,8 @@ async function waWithPDF() {
 
     /* Fallback: open WhatsApp with message + file name hint */
     if (!shared) {
-      const msg = buildWhatsAppMessage(p) + `\n\n📄 PDF: ${fn}`;
+      const msg = ($('waMessagePreview')?.value.trim()
+        || buildWhatsAppTemplateMessage(p, $('waTemplateSelect')?.value || 'quotation')) + `\n\n📄 PDF: ${fn}`;
       const url = `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`;
       window.open(url, '_blank');
       toast('✅ PDF downloaded — WhatsApp এ attach করুন', 'info');

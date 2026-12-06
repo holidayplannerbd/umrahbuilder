@@ -312,6 +312,10 @@ async function saveVendorSetup() {
       updatedAt: Date.now()
     };
     await dbSave(STORES.vendors, data);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent(existing ? 'vendor_updated' : 'vendor_created', 'vendor', vendorId,
+        `${existing ? 'Updated' : 'Created'} vendor ${name}`);
+    }
     STORE.vendors = await dbGetAll(STORES.vendors);
 
     /* Auto-link vendor hotel items to master hotels */
@@ -381,6 +385,9 @@ function deleteVendor(id) {
   confirmDelete(`Delete vendor "${v.name}"?`, async () => {
     STORE.vendors = STORE.vendors.filter(x => x.id !== id);
     await dbDelete(STORES.vendors, id);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent('vendor_deleted', 'vendor', id, `Deleted vendor ${v.name || id}`);
+    }
     STORE.vendors = await dbGetAll(STORES.vendors);
     renderVendorsTable();
     toast('Vendor deleted', 'warning');
@@ -947,26 +954,47 @@ function getVendorHotelPaid(pkgId, vendorId, allocationKey = '') {
 function renderHotelVendorBreakdown(pkg) {
   const rows = getPackageHotelVendorBreakdown(pkg);
   if (!rows.length) return '';
-  return `<div class="vendor-allocation-card">
+  const tableRows = rows.map(r => {
+    const paid = getVendorHotelPaid(pkg.id, r.vendorId, r.key);
+    const due = Math.max(0, r.cost - paid);
+    const paymentAction = r.vendorId
+      ? `<button type="button" class="btn btn-secondary btn-xs package-hotel-payment-action" data-allocation-key="${escapeAttr(r.key)}" onclick="openVendorPaymentModal(${Number(pkg.id)}, 'hotel', this.dataset.allocationKey)">Pay</button>`
+      : '<span class="package-hotel-no-vendor">—</span>';
+    return `<tr>
+      <td><b>${esc(r.city)}</b><div class="cell-sub">${esc(r.hotelName)}</div></td>
+      <td>${r.vendorId ? esc(r.vendorName || '—') : '<span style="color:var(--red);font-size:11px">⚠️ Not linked</span>'}</td>
+      <td>${r.rooms}</td>
+      <td>${fmt(r.sell)}</td>
+      <td style="color:var(--blue);font-weight:800">${fmt(r.cost)}</td>
+      <td style="color:var(--green);font-weight:800">${fmt(paid)}</td>
+      <td style="color:${due > 0 ? 'var(--red)' : 'var(--green)'};font-weight:800">${fmt(due)}</td>
+      <td>${paymentAction}</td>
+    </tr>`;
+  }).join('');
+  const mobileCards = rows.map(r => {
+    const paid = getVendorHotelPaid(pkg.id, r.vendorId, r.key);
+    const due = Math.max(0, r.cost - paid);
+    return `<article class="package-hotel-mobile-card">
+      <div class="package-hotel-mobile-heading">
+        <div><strong>${esc(r.hotelName)}</strong><span>${esc(r.city)} · ${r.rooms} room${r.rooms === 1 ? '' : 's'}</span></div>
+        <b class="${due > 0 ? 'is-due' : 'is-clear'}">${fmt(due)} due</b>
+      </div>
+      <div class="package-hotel-mobile-vendor">${r.vendorId ? `Vendor: ${esc(r.vendorName || '—')}` : '<span class="is-due">⚠️ Vendor not linked</span>'}</div>
+      <div class="package-hotel-mobile-values">
+        <div><span>Sell</span><b>${fmt(r.sell)}</b></div>
+        <div><span>Vendor cost</span><b>${fmt(r.cost)}</b></div>
+        <div><span>Paid</span><b class="is-clear">${fmt(paid)}</b></div>
+      </div>
+      ${r.vendorId ? `<button type="button" class="btn btn-secondary btn-xs package-hotel-payment-action" data-allocation-key="${escapeAttr(r.key)}" onclick="openVendorPaymentModal(${Number(pkg.id)}, 'hotel', this.dataset.allocationKey)">Record vendor payment</button>` : ''}
+    </article>`;
+  }).join('');
+  return `<div class="vendor-allocation-card" id="packageHotelAllocation">
     <h4>🏨 Hotel-wise Vendor Allocation</h4>
-    <div class="table-wrap"><table>
-      <thead><tr><th>City / Hotel</th><th>Vendor</th><th>Rooms</th><th>Sell</th><th>Vendor Cost</th><th>Paid</th><th>Due</th></tr></thead>
-      <tbody>
-        ${rows.map(r => {
-          const paid = getVendorHotelPaid(pkg.id, r.vendorId, r.key);
-          const due = Math.max(0, r.cost - paid);
-          return `<tr>
-            <td><b>${esc(r.city)}</b><div class="cell-sub">${esc(r.hotelName)}</div></td>
-            <td>${r.vendorId ? esc(r.vendorName || '—') : '<span style="color:var(--red);font-size:11px">⚠️ Not linked</span>'}</td>
-            <td>${r.rooms}</td>
-            <td>${fmt(r.sell)}</td>
-            <td style="color:var(--blue);font-weight:800">${fmt(r.cost)}</td>
-            <td style="color:var(--green);font-weight:800">${fmt(paid)}</td>
-            <td style="color:${due > 0 ? 'var(--red)' : 'var(--green)'};font-weight:800">${fmt(due)}</td>
-          </tr>`;
-        }).join('')}
-      </tbody>
+    <div class="table-wrap package-hotel-table"><table>
+      <thead><tr><th>City / Hotel</th><th>Vendor</th><th>Rooms</th><th>Sell</th><th>Vendor Cost</th><th>Paid</th><th>Due</th><th></th></tr></thead>
+      <tbody>${tableRows}</tbody>
     </table></div>
+    <div class="package-hotel-mobile-cards">${mobileCards}</div>
   </div>`;
 }
 
@@ -1165,7 +1193,7 @@ async function savePaymentTransaction(targetType, targetId, packageId, amount, p
   const storeName = targetType === 'customer' ? STORES.customers : STORES.vendors;
   const targetRef = doc(db, storeName, String(targetId));
 
-  return runTransaction(db, async transaction => {
+  const updatedItem = await runTransaction(db, async transaction => {
     const targetSnapshot = await transaction.get(targetRef);
     if (!targetSnapshot.exists()) throw new Error('Customer or vendor not found.');
 
@@ -1272,6 +1300,15 @@ async function savePaymentTransaction(targetType, targetId, packageId, amount, p
     transaction.set(targetRef, updatedItem);
     return updatedItem;
   });
+  if (typeof recordAuditEvent === 'function') {
+    const total = paymentEntries.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
+    const targetName = targetType === 'customer'
+      ? updatedItem.customerName
+      : updatedItem.name;
+    recordAuditEvent('payment_recorded', targetType, targetId,
+      `${targetType === 'customer' ? 'Customer collection' : 'Vendor payment'} · ${targetName || targetId} · ${fmt(total)}`);
+  }
+  return updatedItem;
 }
 
 async function savePayment() {
@@ -1556,7 +1593,7 @@ function onHotelAllocationChange() {
 }
 
 /* ==================== OPEN VENDOR PAYMENT MODAL ==================== */
-function openVendorPaymentModal(packageId, category) {
+function openVendorPaymentModal(packageId, category, allocationKey = '') {
   const p = STORE.packages.find(x => x.id === packageId);
   if (!p) return;
 
@@ -1619,7 +1656,16 @@ function openVendorPaymentModal(packageId, category) {
   }
   if (allocField) allocField.style.display = 'block';
 
+  if (category === 'hotel' && allocationKey && vendorSelect) {
+    const allocation = getPackageHotelVendorBreakdown(p).find(row =>
+      String(row.key) === String(allocationKey)
+    );
+    if (allocation?.vendorId) vendorSelect.value = String(allocation.vendorId);
+  }
   updateVendorItemAllocation(p, category);
+  if (category === 'hotel' && allocationKey && $('vpItemKey')) {
+    $('vpItemKey').value = allocationKey;
+  }
 
   updateVendorPaymentSummary();
 
@@ -1838,6 +1884,10 @@ async function saveVendorPayment() {
     vendor.payments.push(payment);
     vendor.updatedAt = Date.now();
     await dbSave(STORES.vendors, vendor);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent('vendor_payment_recorded', 'vendor', vendor.id,
+        `Vendor payment · ${vendor.name || vendor.id} · ${fmt(payment.amount)} · ${payment.category || 'General'}`);
+    }
     STORE.vendors = await dbGetAll(STORES.vendors);
 
     hideLoading();

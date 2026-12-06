@@ -50,6 +50,19 @@ async function dbGetAll(storeName) {
   return arr;
 }
 
+async function dbGetRecent(storeName, maxRecords = 100) {
+  if (!db) throw new Error('DB not ready');
+  const { collection, getDocs, query, orderBy, limit } = window.firebaseFns;
+  const records = await getDocs(query(
+    collection(db, storeName),
+    orderBy('createdAt', 'desc'),
+    limit(Math.max(1, Math.min(500, Number(maxRecords) || 100)))
+  ));
+  const arr = [];
+  records.forEach(snapshot => arr.push({ ...snapshot.data(), id: snapshot.data().id || snapshot.id }));
+  return arr;
+}
+
 /* ==================== DELETE ==================== */
 async function dbDelete(storeName, id) {
   if (!db) throw new Error('DB not ready');

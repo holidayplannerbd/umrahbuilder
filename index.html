@@ -182,7 +182,7 @@
       <div class="topbar-right">
         <button id="accountsResetButton" class="btn btn-danger btn-sm" onclick="resetAccountsPeriod()" title="Archive the current Accounts period and start a fresh one" style="display:none;white-space:nowrap">↻ Reset Data</button>
         <div class="search-global">
-          <input type="text" placeholder="Search packages, hotels..." id="globalSearch" oninput="globalSearchHandler(this.value)">
+          <input type="search" placeholder="Search all records · Ctrl+K" id="globalSearch" readonly onclick="openGlobalSearch()" aria-label="Open global search">
         </div>
         <div class="notification-wrapper">
           <button class="icon-btn notification-btn" id="notificationBtn" onclick="toggleNotifications(event)" title="Notifications">🔔<span class="notification-badge" id="notifBadge" style="display:none">0</span></button>
@@ -209,9 +209,24 @@
     <div class="page act" id="page-dashboard">
       <div class="section-head">
         <h2>Highlights</h2>
-        <button class="btn btn-secondary btn-sm" onclick="renderDashboard()">↻ Refresh</button>
+        <div class="dashboard-head-actions">
+          <details class="dashboard-customizer">
+            <summary>⚙️ Customize</summary>
+            <div class="dashboard-customizer-menu">
+              <b>Show dashboard sections</b>
+              <label><input type="checkbox" checked data-dashboard-setting="overview" onchange="setDashboardWidgetVisibility('overview', this.checked)"> Highlights</label>
+              <label><input type="checkbox" checked data-dashboard-setting="focus" onchange="setDashboardWidgetVisibility('focus', this.checked)"> Today's focus</label>
+              <label><input type="checkbox" checked data-dashboard-setting="followups" onchange="setDashboardWidgetVisibility('followups', this.checked)"> Follow-up queue</label>
+              <label><input type="checkbox" checked data-dashboard-setting="travel" onchange="setDashboardWidgetVisibility('travel', this.checked)"> Travel readiness</label>
+              <label><input type="checkbox" checked data-dashboard-setting="charts" onchange="setDashboardWidgetVisibility('charts', this.checked)"> Charts</label>
+              <label><input type="checkbox" checked data-dashboard-setting="workspace" onchange="setDashboardWidgetVisibility('workspace', this.checked)"> Recent work & quick start</label>
+              <button class="btn btn-ghost btn-sm" onclick="resetDashboardWidgets()">Reset layout</button>
+            </div>
+          </details>
+          <button class="btn btn-secondary btn-sm" onclick="renderDashboard()">↻ Refresh</button>
+        </div>
       </div>
-      <div class="stats-row">
+      <div class="stats-row" data-dashboard-widget="overview">
         <div class="stat-card" onclick="nav('packages', document.querySelector('[data-page=packages]'))">
           <div class="stat-head"><div class="stat-icon">📦</div><div class="stat-label">Packages</div></div>
           <div class="stat-value" id="statPackages">0</div><div class="stat-foot">Total packages</div>
@@ -229,7 +244,19 @@
           <div class="stat-value" id="statRevenue" style="font-size:22px;">৳0</div><div class="stat-foot">Total received</div>
         </div>
       </div>
-      <div class="charts-row">
+      <div class="dashboard-focus" id="dashboardFocus" data-dashboard-widget="focus" aria-live="polite"></div>
+      <section class="content-card dashboard-followup-queue" id="dashboardFollowupQueue" data-dashboard-widget="followups" aria-labelledby="dashboardFollowupTitle" style="display:none">
+        <div class="content-head"><h3 id="dashboardFollowupTitle">🔔 Smart follow-up queue</h3><button class="btn btn-ghost btn-sm" onclick="nav('followups', document.querySelector('[data-page=followups]'))">Open CRM →</button></div>
+        <div id="dashboardFollowupList" aria-live="polite"></div>
+      </section>
+      <section class="travel-alert-panel content-card" id="upcomingTravelPanel" data-dashboard-widget="travel" aria-labelledby="upcomingTravelTitle">
+        <div class="travel-alert-heading">
+          <div><span class="dashboard-focus-eyebrow">NEXT 30 DAYS</span><h3 id="upcomingTravelTitle">Travel readiness</h3></div>
+          <span class="an-badge" id="upcomingTravelCount">0 alerts</span>
+        </div>
+        <div class="travel-alert-list" id="upcomingTravelList" aria-live="polite"></div>
+      </section>
+      <div class="charts-row" data-dashboard-widget="charts">
         <div class="chart-card">
           <div class="chart-head"><div class="chart-title"><h3>Account Growth</h3><p>Package creation over months</p></div></div>
           <div class="chart-canvas-wrap"><canvas id="progressChart"></canvas></div>
@@ -246,7 +273,7 @@
           </div>
         </div>
       </div>
-      <div class="content-row">
+      <div class="content-row" data-dashboard-widget="workspace">
         <!-- ⭐ Left Column: Recent Packages + Recent Tasks -->
         <div style="display:flex; flex-direction:column; gap:16px">
           
@@ -364,11 +391,17 @@
         <div class="table-head">
           <h3>All Travel Packages</h3>
           <div class="table-head-actions">
-            <div class="search-global" style="width:220px"><input type="text" placeholder="Search..." oninput="searchPackages(this.value)"></div>
+            <div class="search-global" style="width:220px"><input type="text" placeholder="Search..." aria-label="Search packages" oninput="searchPackages(this.value)"></div>
             <button class="btn btn-secondary btn-sm" onclick="openAutoPackageModal()">⚡ Umrah Auto Create</button>
             <button class="btn btn-secondary btn-sm" onclick="openVacationPackageModal()">🏖️ Create Vacation Package</button>
             <button class="btn btn-primary btn-sm" onclick="openBuilder()">✨ Create Package</button>
           </div>
+        </div>
+        <div class="package-filter-toolbar">
+          <select id="pkgStatusFilter" class="filter-select" aria-label="Filter packages by status" onchange="renderPackages()"><option value="all">All statuses</option></select>
+          <select id="pkgSavedViews" class="filter-select" aria-label="Apply a saved package filter" onchange="applyPackageFilterView(this.value)"><option value="">Saved views</option></select>
+          <button class="btn btn-secondary btn-sm" onclick="savePackageFilterView()">Save view</button>
+          <button class="btn btn-ghost btn-sm" onclick="resetPackageFilters()">Reset filters</button>
         </div>
         <div style="padding: 20px;" id="packagesList"></div>
       </div>
@@ -681,7 +714,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div class="an-card"><div class="an-card-head"><h3>📊 Status Breakdown</h3></div><div class="an-list" id="reportStatusList"></div></div>
           <div class="an-card"><div class="an-card-head"><h3>👥 Top 5 Customers</h3></div><div class="an-list" id="reportTopCustomers"></div></div>
         </div>
-        <div class="an-card">
+        <div class="an-card" id="reportVendorSummaryCard">
           <div class="an-card-head"><h3>💸 Vendor Payment Summary</h3><span class="an-badge">Live</span></div>
           <div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Type</th><th>Total Cost</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead><tbody id="reportVendorTable"></tbody></table></div>
         </div>
@@ -696,7 +729,7 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#f59e0b,#d97706);display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;flex-shrink:0">💼</div>
             <div><div class="an-profile-name">Accounts & Ledger</div><div class="an-profile-role" id="accountsPeriodLabel">Real-time financial summary</div></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger btn-sm" onclick="openRefundModal()">♻️ Add Refund</button><button class="btn btn-primary btn-sm" onclick="openCreateInvoiceModal()">🧾 Create Invoice</button><button class="btn btn-primary btn-sm" onclick="openPaymentAdviceModal()">📄 Payment Advice</button><button class="btn btn-primary btn-sm" onclick="renderAccounts()">↻ Refresh</button></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger btn-sm" onclick="openRefundModal()">♻️ Add Refund</button><button class="btn btn-primary btn-sm" onclick="openCreateInvoiceModal()">🧾 Create Invoice</button><button class="btn btn-primary btn-sm" onclick="openPaymentAdviceModal()">📄 Payment Advice</button><button class="btn btn-secondary btn-sm" id="businessBackupButton" style="display:none" onclick="exportBusinessBackup()">⬇️ Backup</button><input id="businessRestoreFile" type="file" accept=".json,application/json" style="display:none" onchange="restoreBusinessBackup(event)"><button class="btn btn-secondary btn-sm" id="businessRestoreButton" style="display:none" onclick="document.getElementById('businessRestoreFile').click()">↥ Restore</button><button class="btn btn-primary btn-sm" onclick="renderAccounts()">↻ Refresh</button></div>
           
         </div>
         <div class="an-kpi-grid">
@@ -711,8 +744,55 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div class="an-kpi"><div class="an-kpi-head"><span class="an-kpi-icon" style="background:#eff6ff;color:#3b82f6">🏦</span><span class="an-kpi-label">Cash in Hand</span></div><div class="an-kpi-value" id="accCashInHand" style="color:var(--blue)">৳0</div><div class="an-kpi-foot">Available balance</div></div>
           <div class="an-kpi"><div class="an-kpi-head"><span class="an-kpi-icon" style="background:#f0fdf4;color:#22c55e">📈</span><span class="an-kpi-label">Net Profit</span></div><div class="an-kpi-value" id="accNetProfit" style="color:var(--green)">৳0</div><div class="an-kpi-foot" id="accProfitMargin">Margin: 0%</div></div>
         </div>
-        <div class="an-card"><div class="an-card-head"><h3>📋 Customer Bill Due</h3><span class="an-badge" style="background:var(--red-bg);color:var(--red)">কত পাব</span></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>Packages</th><th>Bill</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead><tbody id="accCustomerDueTable"></tbody></table></div></div>
-        <div class="an-card"><div class="an-card-head"><h3>💸 Vendor Bill Due</h3><span class="an-badge" style="background:var(--amber-bg);color:var(--amber)">কত দিব</span></div><div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Bill</th><th>Paid</th><th>Due</th><th>Status</th></tr></thead><tbody id="accVendorDueTable"></tbody></table></div></div>
+        <div class="an-card accountant-snapshot" id="accountantDashboardSnapshot" style="display:none">
+          <div class="an-card-head"><h3>📊 Accountant Dashboard · Today</h3><span class="an-badge" id="accountantSnapshotDate"></span></div>
+          <div class="accountant-snapshot-grid">
+            <div class="accountant-snapshot-item"><span>Customer received today</span><b id="accountantReceivedToday">৳0</b></div>
+            <div class="accountant-snapshot-item"><span>Vendor payments today</span><b id="accountantVendorPaidToday">৳0</b></div>
+            <div class="accountant-snapshot-item"><span>Customer due</span><b id="accountantCustomerDue">৳0</b></div>
+            <div class="accountant-snapshot-item"><span>Vendor due</span><b id="accountantVendorDue">৳0</b></div>
+          </div>
+        </div>
+        <div class="an-card cashflow-forecast-card" id="cashflowForecastCard">
+          <div class="an-card-head"><div><h3>📈 30-day cash-flow forecast</h3><span class="cashflow-forecast-note">Calculated only when opened · package dates are estimates</span></div><button class="btn btn-secondary btn-sm" onclick="toggleCashFlowForecast()">Show forecast</button></div>
+          <div id="cashflowForecastBody" style="display:none">
+            <div class="cashflow-forecast-summary" id="cashflowForecastSummary"></div>
+            <div class="cashflow-forecast-columns"><div><h4>Expected customer receipts</h4><div id="cashflowForecastInflow"></div></div><div><h4>Expected vendor payments</h4><div id="cashflowForecastOutflow"></div></div></div>
+            <small class="cashflow-forecast-disclaimer">Vacation installment dates use the saved schedule. Other package balances/vendor dues are estimates based on trip dates and may not reflect actual payment agreements.</small>
+          </div>
+        </div>
+        <div class="an-card staff-audit-card" id="staffAuditCard" style="display:none">
+          <div class="an-card-head"><h3>🛡️ Staff activity log</h3><button class="btn btn-secondary btn-sm" onclick="loadStaffAuditLog()">Load recent</button></div>
+          <div class="audit-log-toolbar"><span>Latest 100 recorded changes</span><select id="staffAuditFilter" class="filter-select" onchange="renderStaffAuditLog()"><option value="all">All activity</option><option value="package">Packages</option><option value="customer">Customers</option><option value="vendor">Vendors & payments</option><option value="followup">Follow-ups</option><option value="refund">Refunds</option></select></div>
+          <div class="audit-log-list" id="staffAuditList"><div class="audit-log-empty">Load recent activity when you need it.</div></div>
+        </div>
+        <div class="an-card" id="accCustomerDueCard">
+          <div class="an-card-head"><h3>📋 Customer Bill Due</h3><span class="an-badge" style="background:var(--red-bg);color:var(--red)">কত পাব</span></div>
+          <div class="accounts-table-toolbar">
+            <input id="accCustomerDueSearch" class="accounts-table-search" type="search" placeholder="Search customer or phone" aria-label="Search customers by name or phone" oninput="renderAccountsCustomerDue()">
+            <select id="accCustomerDueStatus" class="filter-select" aria-label="Filter customers by due status" onchange="renderAccountsCustomerDue()"><option value="all">All balances</option><option value="due">Due only</option><option value="clear">Fully paid</option></select>
+            <select id="accCustomerDueSort" class="filter-select" aria-label="Sort customer due list" onchange="renderAccountsCustomerDue()"><option value="due_desc">Highest due</option><option value="due_asc">Lowest due</option><option value="name_asc">Name A–Z</option></select>
+            <select id="accCustomerDueSavedViews" class="filter-select" aria-label="Apply a saved customer due view" onchange="applyAccountsDueView('customer', this.value)"><option value="">Saved views</option></select>
+            <button class="btn btn-secondary btn-sm" onclick="saveAccountsDueView('customer')">Save view</button>
+            <button class="btn btn-secondary btn-sm" onclick="resetAccountsDueFilters('customer')">Reset</button>
+            <span class="accounts-table-count" id="accCustomerDueCount"></span>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Packages</th><th>Bill</th><th>Paid</th><th>Due</th><th>Status</th><th>Action</th></tr></thead><tbody id="accCustomerDueTable"></tbody></table></div>
+        </div>
+        <div class="an-card" id="accVendorDueCard">
+          <div class="an-card-head"><h3>💸 Vendor Bill Due</h3><span class="an-badge" style="background:var(--amber-bg);color:var(--amber)">কত দিব</span></div>
+          <div class="accounts-table-toolbar">
+            <input id="accVendorDueSearch" class="accounts-table-search" type="search" placeholder="Search vendor" aria-label="Search vendors by name or type" oninput="renderAccountsVendorDue()">
+            <select id="accVendorDueType" class="filter-select" aria-label="Filter vendors by type" onchange="renderAccountsVendorDue()"><option value="all">All types</option><option value="hotel">Hotel</option><option value="transport">Transport</option><option value="visa">Visa</option><option value="ziyarah">Ziyarah</option><option value="service">Service</option><option value="other">Other</option></select>
+            <select id="accVendorDueStatus" class="filter-select" aria-label="Filter vendors by due status" onchange="renderAccountsVendorDue()"><option value="all">All balances</option><option value="due">Due only</option><option value="clear">Fully paid</option></select>
+            <select id="accVendorDueSort" class="filter-select" aria-label="Sort vendor due list" onchange="renderAccountsVendorDue()"><option value="due_desc">Highest due</option><option value="due_asc">Lowest due</option><option value="name_asc">Name A–Z</option></select>
+            <select id="accVendorDueSavedViews" class="filter-select" aria-label="Apply a saved vendor due view" onchange="applyAccountsDueView('vendor', this.value)"><option value="">Saved views</option></select>
+            <button class="btn btn-secondary btn-sm" onclick="saveAccountsDueView('vendor')">Save view</button>
+            <button class="btn btn-secondary btn-sm" onclick="resetAccountsDueFilters('vendor')">Reset</button>
+            <span class="accounts-table-count" id="accVendorDueCount"></span>
+          </div>
+          <div class="table-wrap"><table><thead><tr><th>Vendor</th><th>Bill</th><th>Paid</th><th>Due</th><th>Status</th><th>Action</th></tr></thead><tbody id="accVendorDueTable"></tbody></table></div>
+        </div>
         <div class="an-card"><div class="an-card-head"><h3>♻️ Refund History</h3><button class="btn btn-danger btn-sm" onclick="openRefundModal()">➕ Add Refund</button></div><div class="table-wrap"><table><thead><tr><th>Customer</th><th>Package</th><th>Amount</th><th>Date</th><th>Reason</th><th></th></tr></thead><tbody id="accRefundTable"></tbody></table></div></div>
       </div>
     </div>
@@ -785,6 +865,16 @@ Cancellation within 24 hours: No refund</textarea></div>
 
   </main>
 </div>
+<div class="modal-bg global-search-modal" id="globalSearchModal" onclick="if(event.target===this)closeGlobalSearch()">
+  <div class="modal global-search-dialog" role="dialog" aria-modal="true" aria-labelledby="globalSearchTitle">
+    <div class="global-search-head">
+      <div><h2 id="globalSearchTitle">Search your workspace</h2><p>Packages, customers and vendors</p></div>
+      <button class="close-btn" onclick="closeGlobalSearch()" aria-label="Close search">✕</button>
+    </div>
+    <div class="global-search-field"><span aria-hidden="true">⌕</span><input id="globalSearchInput" type="search" placeholder="Type a name, phone or reference..." autocomplete="off" oninput="globalSearchHandler(this.value)" onkeydown="handleGlobalSearchKeydown(event)"><kbd>ESC</kbd></div>
+    <div class="global-search-results" id="globalSearchResults" role="listbox" aria-label="Search results"></div>
+  </div>
+</div>
 <!-- ============ STICKY SUMMARY ============ -->
 <div class="sticky-summary" id="stickySummary">
   <div class="ss-info">
@@ -806,6 +896,8 @@ Cancellation within 24 hours: No refund</textarea></div>
       <input type="hidden" id="waPkgId">
       <div style="padding:14px;background:linear-gradient(135deg,var(--green-bg),var(--card));border-radius:12px;margin-bottom:18px;border-left:3px solid var(--green)"><div style="font-size:12px;font-weight:800;color:var(--green);margin-bottom:4px">📄 Package</div><div style="font-size:14px;font-weight:800" id="waPkgName">—</div></div>
       <div class="field" style="margin-bottom:14px"><label>WhatsApp Number <span class="req">*</span></label><input type="text" id="waPhoneInput" placeholder="01XXXXXXXXX" oninput="clearError('waPhoneInput')"><div class="err-msg">Valid phone number দিন</div></div>
+      <div class="field" style="margin-bottom:12px"><label>Message template</label><select id="waTemplateSelect" onchange="updateWhatsAppMessagePreview()"><option value="quotation">Package quotation</option><option value="booking">Booking confirmation</option><option value="payment">Payment reminder</option><option value="travel">Travel instructions</option></select></div>
+      <div class="field"><label>Message preview <span style="font-weight:500;color:var(--text-3)">· Edit before opening WhatsApp</span></label><textarea id="waMessagePreview" rows="7" maxlength="4000" style="resize:vertical;line-height:1.55"></textarea></div>
       <div style="display:flex;gap:8px;margin-top:18px"><button class="btn btn-secondary" style="flex:1" onclick="waJustMessage()">💬 Message</button><button class="btn btn-green" style="flex:1" onclick="waWithPDF()">📄 PDF + Message</button></div>
     </div>
   </div>
@@ -1307,6 +1399,7 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Phone</label><input id="vacationCustomerPhone" type="tel" autocomplete="tel"></div>
             <div class="field"><label>Email</label><input id="vacationCustomerEmail" type="email" autocomplete="email"></div>
             <div class="field"><label>Passport / ID</label><input id="vacationCustomerPassport" type="text"></div>
+            <div class="field"><label>Passport expiry</label><input id="vacationCustomerPassportExpiry" type="date"></div>
             <div class="field"><label>Nationality</label><input id="vacationCustomerNationality" type="text" value="Bangladeshi"></div>
             <div class="field"><label>Adults</label><input id="vacationPaxAdult" type="number" min="1" value="2" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Children</label><input id="vacationPaxChild" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
@@ -1532,7 +1625,14 @@ Cancellation within 24 hours: No refund</textarea></div>
   <div class="modal wide">
     <div class="modal-head"><h2 id="builderTitle">🕋 New Umrah Package</h2><button class="close-btn" onclick="closeModal('builderModal')">✕</button></div>
     <div class="modal-body">
-      <div class="section">
+      <div class="builder-stepper" aria-label="Package builder progress">
+        <button type="button" class="builder-step is-active" data-step="1" aria-current="step" onclick="goToBuilderStep(1)"><span>1</span><b>Basics</b></button>
+        <button type="button" class="builder-step" data-step="2" onclick="goToBuilderStep(2)"><span>2</span><b>Stay</b></button>
+        <button type="button" class="builder-step" data-step="3" onclick="goToBuilderStep(3)"><span>3</span><b>Services</b></button>
+        <button type="button" class="builder-step" data-step="4" onclick="goToBuilderStep(4)"><span>4</span><b>Review</b></button>
+        <span class="builder-draft-status" id="builderDraftStatus" aria-live="polite">Draft auto-save on</span>
+      </div>
+      <div class="section" id="builderSectionBasic" data-builder-step="1">
         <div class="section-header"><div class="left"><div class="num">1</div><h3>📋 Basic Info</h3></div></div>
         <div class="section-body">
           <div class="grid-3">
@@ -1549,18 +1649,18 @@ Cancellation within 24 hours: No refund</textarea></div>
           </div>
         </div>
       </div>
-      <div class="section">
+      <div class="section" data-builder-step="1">
         <div class="section-header"><div class="left"><div class="num">2</div><h3>👥 Passengers</h3></div></div>
         <div class="section-body">
           <div class="grid-4"><div class="field"><label>Adults</label><input type="number" id="paxAdult" value="2" min="1" oninput="recalc()"></div><div class="field"><label>Children</label><input type="number" id="paxChild" value="0" min="0" oninput="recalc()"></div><div class="field"><label>Infants</label><input type="number" id="paxInfant" value="0" min="0" oninput="recalc()"></div><div class="field"><label>Child With Bed</label><input type="number" id="childWithBed" value="0" min="0" oninput="recalc()"></div></div>
           <div class="grid-2" style="margin-top:12px"><div class="field"><label>Child No Bed</label><input type="number" id="childNoBed" value="0" min="0" oninput="recalc()"></div><div class="field"><label>Total</label><input type="text" id="totalGuestsDisplay" value="2" readonly></div></div>
         </div>
       </div>
-      <div id="hotelStaySections">
+      <div id="hotelStaySections" data-builder-step="2">
         <div class="section" data-stay-section="makkah"><div class="section-header"><div class="left"><div class="num">3</div><h3>🕌 Makkah Stay</h3><span class="count" id="makkahHotelCount">0</span></div><div style="display:flex;align-items:center;gap:14px"><label class="quotation-breakdown-toggle" for="pkgShowQuotationHotelPrices" title="Show or hide hotel rates in the quotation"><span>Hotel prices</span><span class="quotation-breakdown-switch"><input type="checkbox" id="pkgShowQuotationHotelPrices" checked aria-label="Show hotel prices in quotation" onchange="setQuotationHotelPriceVisibility(this.checked)"><span class="quotation-breakdown-track" aria-hidden="true"></span></span></label><span class="stay-order-handle" data-stay-handle title="Drag to change stay order" aria-label="Drag to change stay order">⠿</span></div></div><div class="section-body"><div id="makkahHotelsList"></div><button class="add-btn" onclick="addMakkahHotel()">➕ Add Makkah Hotel</button></div></div>
         <div class="section" data-stay-section="madinah"><div class="section-header"><div class="left"><div class="num">4</div><h3>🕌 Madinah Stay</h3><span class="count" id="madinahHotelCount">0</span></div><div style="display:flex;align-items:center;gap:14px"><label class="quotation-breakdown-toggle" for="pkgShowQuotationHotelPricesMadinah" title="Show or hide hotel rates in the quotation"><span>Hotel prices</span><span class="quotation-breakdown-switch"><input type="checkbox" id="pkgShowQuotationHotelPricesMadinah" checked aria-label="Show hotel prices in quotation" onchange="setQuotationHotelPriceVisibility(this.checked)"><span class="quotation-breakdown-track" aria-hidden="true"></span></span></label><span class="stay-order-handle" data-stay-handle title="Drag to change stay order" aria-label="Drag to change stay order">⠿</span></div></div><div class="section-body"><div id="madinahHotelsList"></div><button class="add-btn" onclick="addMadinahHotel()">➕ Add Madinah Hotel</button></div></div>
       </div>
-      <div class="section"><div class="section-header"><div class="left"><div class="num">5</div><h3>✈ Flight</h3><span class="count" id="flightCount">0</span></div></div><div class="section-body"><div id="flightsList"></div><button class="add-btn" onclick="addFlightItem()">➕ Add Flight</button></div></div>
+      <div class="section" id="builderSectionServices" data-builder-step="3"><div class="section-header"><div class="left"><div class="num">5</div><h3>✈ Flight</h3><span class="count" id="flightCount">0</span></div></div><div class="section-body"><div id="flightsList"></div><button class="add-btn" onclick="addFlightItem()">➕ Add Flight</button></div></div>
       <div class="section"><div class="section-header"><div class="left"><div class="num">6</div><h3>▣ Transport</h3><span class="count" id="transportCount">0</span></div></div><div class="section-body"><div id="transportsList"></div><button class="add-btn" onclick="addTransportItem()">➕ Add Transport</button></div></div>
       <div class="section"><div class="section-header"><div class="left"><div class="num">7</div><h3>▤ Visa</h3><span class="count" id="visaCount">0</span></div></div><div class="section-body"><div id="visasList"></div><button class="add-btn" onclick="addVisaItem()">➕ Add Visa</button></div></div>
       <div class="section"><div class="section-header"><div class="left"><div class="num">8</div><h3>★ Ziyarah Transport</h3><span class="count" id="ziyarahCount">0</span></div></div><div class="section-body"><div id="ziyarahTransportList"></div><button class="add-btn" onclick="addZiyarahTransportItem()">➕ Add Ziyarah</button></div></div>
@@ -1575,20 +1675,21 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div style="padding:12px 14px;background:linear-gradient(135deg,rgba(239,68,68,.06),transparent);border-left:3px solid var(--red);border-radius:8px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px"><div style="font-size:12.5px;font-weight:800;color:var(--red)">❌ Cancellation Policy</div><button class="btn btn-secondary btn-xs" onclick="addCancellationPolicyItem()">➕ Add</button></div><div id="cancellationPolicyList" class="item-list-editable"></div></div>
         </div>
       </div>
-      <div class="section">
+      <div class="section" id="builderSectionCustomer" data-builder-step="4">
         <div class="section-header"><div class="left"><div class="num">14</div><h3>👤 Customer Info</h3></div></div>
         <div class="section-body">
           <div class="grid-3">
             <div class="field"><label>Customer Name <span class="req">*</span></label><input type="text" id="pkgCustomerName"><div class="err-msg">Required</div></div>
             <div class="field"><label>Phone</label><input type="text" id="pkgCustomerPhone"></div>
             <div class="field"><label>Passport</label><input type="text" id="pkgCustomerPassport"></div>
+            <div class="field"><label>Passport expiry</label><input type="date" id="pkgCustomerPassportExpiry"></div>
             <div class="field"><label>Email</label><input type="email" id="pkgCustomerEmail"></div>
             <div class="field"><label>Nationality</label><input type="text" id="pkgCustomerNationality" value="Bangladeshi"></div>
             <div class="field"><label>Special Request</label><input type="text" id="pkgSpecialRequest"></div>
           </div>
         </div>
       </div>
-      <div class="summary-section">
+      <div class="summary-section" id="builderSectionPricing" data-builder-step="4">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:16px">
           <h3 style="margin:0">💰 Total Calculation</h3>
           <label class="quotation-breakdown-toggle" for="pkgShowQuotationCostBreakdown" title="Show or hide the detailed breakdown in the quotation">
@@ -1717,6 +1818,7 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="field"><label>Phone <span class="req">*</span></label><input type="text" id="custPhone"><div class="err-msg">Required</div></div>
         <div class="field"><label>Email</label><input type="email" id="custEmail"></div>
         <div class="field"><label>Passport</label><input type="text" id="custPassport"></div>
+        <div class="field"><label>Passport expiry</label><input type="date" id="custPassportExpiry"></div>
         <div class="field"><label>Nationality</label><input type="text" id="custNationality" value="Bangladeshi"></div>
         <div class="field"><label>NID</label><input type="text" id="custNid"></div>
         <div class="field" style="grid-column:1/-1"><label>Address</label><input type="text" id="custAddress"></div>
@@ -1870,8 +1972,28 @@ Cancellation within 24 hours: No refund</textarea></div>
       </div>
       <div class="login-overview-footer">
         <div class="login-overview-complete" id="loginOverviewDone"></div>
-        <button class="btn btn-primary" onclick="closeModal('loginOverviewModal')">Start Working →</button>
+        <button class="btn btn-primary" onclick="startWorkingFromLoginOverview()">Start Working →</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ DAILY MOTIVATION MODAL ============ -->
+<div class="modal-bg" id="dailyQuoteModal">
+  <div class="modal daily-quote-modal" role="dialog" aria-modal="true" aria-labelledby="dailyQuoteHeading">
+    <div class="daily-quote-top">
+      <span class="daily-quote-brand"><span class="daily-quote-brand-dot"></span> A FRESH START</span>
+      <button class="login-overview-close" onclick="finishMotivationalQuote()" aria-label="Continue to dashboard">✕</button>
+    </div>
+    <div class="daily-quote-content">
+      <div class="daily-quote-mark" aria-hidden="true">“</div>
+      <h2 id="dailyQuoteHeading" tabindex="-1">আজকের অনুপ্রেরণা</h2>
+      <p class="daily-quote-text"><span id="dailyQuoteText" aria-live="off"></span><span id="dailyQuoteCursor" class="daily-quote-cursor" aria-hidden="true"></span></p>
+      <div class="daily-quote-rule"><span></span><span></span><span></span></div>
+      <p class="daily-quote-signoff">একটি নতুন দিন, নতুন সম্ভাবনা।</p>
+    </div>
+    <div class="daily-quote-footer">
+      <button class="btn btn-primary" onclick="finishMotivationalQuote()">Okay, let's go →</button>
     </div>
   </div>
 </div>
@@ -2050,7 +2172,7 @@ Cancellation within 24 hours: No refund</textarea></div>
      ============================================================ -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-  import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+  import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, orderBy, limit, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
   import { getAuth, onAuthStateChanged, signOut, GoogleAuthProvider, linkWithPopup, updateProfile, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, linkWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
   const firebaseConfig = { apiKey: "AIzaSyAQU6J2Wjb9lHiZEvyKB2q1D5aHKAz9jAo", authDomain: "umrah-package-builder.firebaseapp.com", projectId: "umrah-package-builder", storageBucket: "umrah-package-builder.firebasestorage.app", messagingSenderId: "867591484402", appId: "1:867591484402:web:295974892b167e4743716b" };
   const app = initializeApp(firebaseConfig);
@@ -2058,7 +2180,7 @@ Cancellation within 24 hours: No refund</textarea></div>
   const auth = getAuth(app);
   window.firebaseDB = firestore;
   window.firebaseAuth = auth;
-  window.firebaseFns = { doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, onSnapshot, runTransaction };
+  window.firebaseFns = { doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, orderBy, limit, onSnapshot, runTransaction };
   window.firebaseAuthFns = { onAuthStateChanged, signOut, GoogleAuthProvider, linkWithPopup, updateProfile, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, linkWithCredential, updatePassword };
   window.firebaseReady = true;
 
@@ -2111,7 +2233,9 @@ Cancellation within 24 hours: No refund</textarea></div>
 <!-- 1. CORE -->
 <script src="assets/js/core/config.js"></script>
 <script src="assets/js/core/helpers.js"></script>
+<script src="assets/js/core/saved-views.js"></script>
 <script src="assets/js/core/database.js"></script>
+<script src="assets/js/core/audit-log.js"></script>
 <script src="assets/js/core/state.js"></script>
 <script src="assets/js/core/theme.js"></script>
 <script src="assets/js/core/roles.js"></script>
@@ -2122,6 +2246,8 @@ Cancellation within 24 hours: No refund</textarea></div>
 <script src="assets/js/modules/images.js"></script>
 <script src="assets/js/modules/calculator.js"></script>
 <script src="assets/js/modules/notifications.js"></script>
+<script src="assets/js/modules/travel-alerts.js"></script>
+<script src="assets/js/modules/backup.js"></script>
 
 <!-- 3. MASTERS -->
 <script src="assets/js/masters/hotels.js"></script>

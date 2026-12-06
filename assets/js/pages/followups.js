@@ -595,6 +595,10 @@ async function saveFollowSetup() {
     };
 
     await dbSave(STORES.followups, data);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent(existing ? 'followup_updated' : 'followup_created', 'followup', data.id,
+        `${existing ? 'Updated' : 'Created'} follow-up for ${name} · ${status}`);
+    }
     STORE.followups = await dbGetAll(STORES.followups);
     hideLoading();
     closeModal('followSetupModal');

@@ -228,9 +228,12 @@ function calculateQuotationPassengerBreakdown(pkg) {
 }
 
 /* ==================== PRINT QUOTATION ==================== */
+let quotationPreviewPackageId = null;
+
 async function printQuotation(id) {
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
+  quotationPreviewPackageId = p.id;
 
   const s = await dbGetSetting('settings') || {};
   const company = s.company || '';
@@ -615,6 +618,7 @@ async function printQuotation(id) {
         <div></div>
         <div class="right-actions">
           <button class="btn btn-secondary" onclick="this.closest('.modal-bg').remove()">Close</button>
+          <button class="btn btn-secondary" onclick="shareQuotationFromPreview()">📱 Share</button>
           <button class="btn btn-green" onclick="downloadPDF()">📥 Download PDF</button>
           <button class="btn btn-primary" onclick="window.print()">🖨️ Print</button>
         </div>
@@ -623,6 +627,16 @@ async function printQuotation(id) {
   </div>`;
 
   $('modalsContainer').insertAdjacentHTML('beforeend', html);
+}
+
+function shareQuotationFromPreview() {
+  const packageId = quotationPreviewPackageId;
+  document.getElementById('invoiceModal')?.remove();
+  if (packageId === undefined || packageId === null) {
+    toast('Package is unavailable for sharing.', 'error');
+    return;
+  }
+  sharePackageWhatsApp(packageId);
 }
 
 /* ==================== DOWNLOAD PDF ==================== */

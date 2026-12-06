@@ -40,6 +40,207 @@ function setQuotationHotelPriceVisibility(visible) {
   });
 }
 
+let builderDraftSaveTimer = null;
+let builderStepObserver = null;
+let builderDraftStorageWarned = false;
+
+function getBuilderDraftKey() {
+  const uid = window.firebaseAuth?.currentUser?.uid;
+  if (!uid) return '';
+  return `umrah_builder_draft_${uid}_${editingPackageId ? `edit_${editingPackageId}` : 'new'}`;
+}
+
+function setBuilderDraftStatus(message, state = 'saved') {
+  const status = $('builderDraftStatus');
+  if (!status) return;
+  status.textContent = message;
+  status.dataset.state = state;
+}
+
+function bindBuilderDraftAutosave() {
+  const modal = $('builderModal');
+  if (!modal || modal.dataset.draftAutosaveBound) return;
+
+  modal.addEventListener('input', scheduleBuilderDraftSave);
+  modal.addEventListener('change', scheduleBuilderDraftSave);
+  modal.addEventListener('click', event => {
+    if (event.target.closest('.section-body button, .section-header button')) scheduleBuilderDraftSave();
+  });
+  modal.dataset.draftAutosaveBound = 'true';
+}
+
+function scheduleBuilderDraftSave() {
+  if (builderDraftSaveTimer) clearTimeout(builderDraftSaveTimer);
+  setBuilderDraftStatus('Saving draft…', 'saving');
+  builderDraftSaveTimer = setTimeout(saveBuilderDraft, 500);
+}
+
+function saveBuilderDraft() {
+  builderDraftSaveTimer = null;
+  const key = getBuilderDraftKey();
+  const modal = $('builderModal');
+  if (!key || !modal) return;
+
+  const fields = {};
+  modal.querySelectorAll('input[id], select[id], textarea[id]').forEach(field => {
+    if (field.type === 'file') return;
+    fields[field.id] = field.type === 'checkbox' ? field.checked : field.value;
+  });
+
+  const snapshot = {
+    version: 1,
+    savedAt: Date.now(),
+    editingPackageId,
+    fields,
+    arrays: {
+      makkahItems, madinahItems, flightItems, transportItems, visaItems, serviceItems,
+      itineraryItems, inclusionsItems, exclusionsItems, importantNotesItems,
+      paymentTermsItems, cancellationPolicyItems, ziyarahTransportItems
+    },
+    hotelStayOrder,
+    itineraryRouteOrder
+  };
+
+  try {
+    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    setBuilderDraftStatus('Saved just now', 'saved');
+  } catch (error) {
+    console.warn('Package draft auto-save failed:', error);
+    setBuilderDraftStatus('Auto-save unavailable', 'error');
+    if (!builderDraftStorageWarned) {
+      builderDraftStorageWarned = true;
+      toast('Draft auto-save is unavailable in this browser session.', 'error');
+    }
+  }
+}
+
+function clearBuilderDraft() {
+  if (builderDraftSaveTimer) clearTimeout(builderDraftSaveTimer);
+  builderDraftSaveTimer = null;
+  const key = getBuilderDraftKey();
+  if (!key) return;
+  try {
+    sessionStorage.removeItem(key);
+    setBuilderDraftStatus('Draft auto-save on', 'saved');
+  } catch (error) {
+    console.warn('Could not clear package draft:', error);
+    toast('Could not clear the saved draft.', 'error');
+  }
+}
+
+function restoreBuilderDraft() {
+  const key = getBuilderDraftKey();
+  if (!key) return false;
+
+  let raw;
+  try {
+    raw = sessionStorage.getItem(key);
+  } catch (error) {
+    console.warn('Could not read package draft:', error);
+    toast('Could not read the saved package draft.', 'error');
+    return false;
+  }
+  if (!raw) return false;
+
+  let draft;
+  try {
+    draft = JSON.parse(raw);
+  } catch (error) {
+    console.warn('Saved package draft is invalid:', error);
+    clearBuilderDraft();
+    toast('The saved package draft could not be restored.', 'error');
+    return false;
+  }
+  if (draft.version !== 1 || !draft.fields || !draft.arrays ||
+      String(draft.editingPackageId || '') !== String(editingPackageId || '')) {
+    clearBuilderDraft();
+    toast('The saved package draft is no longer compatible.', 'warning');
+    return false;
+  }
+  if (!confirm('An unsaved package draft was found. Restore it?')) {
+    clearBuilderDraft();
+    return false;
+  }
+
+  makkahItems = draft.arrays.makkahItems || [];
+  madinahItems = draft.arrays.madinahItems || [];
+  flightItems = draft.arrays.flightItems || [];
+  transportItems = draft.arrays.transportItems || [];
+  visaItems = draft.arrays.visaItems || [];
+  serviceItems = draft.arrays.serviceItems || [];
+  itineraryItems = draft.arrays.itineraryItems || [];
+  inclusionsItems = draft.arrays.inclusionsItems || [];
+  exclusionsItems = draft.arrays.exclusionsItems || [];
+  importantNotesItems = draft.arrays.importantNotesItems || [];
+  paymentTermsItems = draft.arrays.paymentTermsItems || [];
+  cancellationPolicyItems = draft.arrays.cancellationPolicyItems || [];
+  ziyarahTransportItems = draft.arrays.ziyarahTransportItems || [];
+  hotelStayOrder = normalizeHotelStayOrder(draft.hotelStayOrder);
+  itineraryRouteOrder = draft.itineraryRouteOrder || 'makkah-first';
+  const maxItemId = items => Math.max(0, ...items.map(item => Number(item.id) || 0));
+  mC = maxItemId(makkahItems);
+  mdC = maxItemId(madinahItems);
+  fC = maxItemId(flightItems);
+  tC = maxItemId(transportItems);
+  vC = maxItemId(visaItems);
+  sC = maxItemId(serviceItems);
+  itC = maxItemId(itineraryItems);
+  incC = maxItemId(inclusionsItems);
+  excC = maxItemId(exclusionsItems);
+  noteC = maxItemId(importantNotesItems);
+  ptC = maxItemId(paymentTermsItems);
+  cpC = maxItemId(cancellationPolicyItems);
+  ztC = maxItemId(ziyarahTransportItems);
+  hotelRoomCounter = Math.max(0, ...[...makkahItems, ...madinahItems].flatMap(hotel =>
+    (hotel.rooms || []).map(room => Number(room.id) || 0)
+  ));
+
+  Object.entries(draft.fields).forEach(([id, value]) => {
+    const field = $(id);
+    if (!field || field.type === 'file') return;
+    if (field.type === 'checkbox') field.checked = value === true;
+    else field.value = value;
+  });
+
+  renderAll();
+  applyHotelStayOrder();
+  toggleMarkupInput();
+  recalc();
+  setBuilderDraftStatus('Draft restored', 'saved');
+  toast('Unsaved package draft restored.', 'info');
+  return true;
+}
+
+function setActiveBuilderStep(step) {
+  document.querySelectorAll('#builderModal .builder-step').forEach(button => {
+    const active = Number(button.dataset.step) === Number(step);
+    button.classList.toggle('is-active', active);
+    button.classList.toggle('is-done', Number(button.dataset.step) < Number(step));
+    if (active) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+}
+
+function goToBuilderStep(step) {
+  const target = document.querySelector(`#builderModal [data-builder-step="${Number(step)}"]`);
+  if (!target) return;
+  setActiveBuilderStep(step);
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
+}
+
+function setupBuilderStepper() {
+  const modalBody = document.querySelector('#builderModal .modal-body');
+  if (!modalBody || !('IntersectionObserver' in window)) return;
+  if (builderStepObserver) builderStepObserver.disconnect();
+  builderStepObserver = new IntersectionObserver(entries => {
+    const visible = entries.filter(entry => entry.isIntersecting)
+      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (visible) setActiveBuilderStep(visible.target.dataset.builderStep);
+  }, { root: modalBody, rootMargin: '-40px 0px -65% 0px', threshold: 0 });
+  modalBody.querySelectorAll('[data-builder-step]').forEach(section => builderStepObserver.observe(section));
+}
+
 /* ==================== OPEN BUILDER ==================== */
 async function openBuilder() {
   if (!isAdmin()) {
@@ -65,7 +266,7 @@ async function openBuilder() {
   hotelRoomCounter = 0;
 
   ['pkgName', 'pkgCheckIn', 'pkgCheckOut', 'pkgValidUntil', 'pkgFollowupDate', 'pkgReference',
-   'pkgCustomerName', 'pkgCustomerPhone', 'pkgCustomerPassport', 'pkgCustomerEmail',
+   'pkgCustomerName', 'pkgCustomerPhone', 'pkgCustomerPassport', 'pkgCustomerPassportExpiry', 'pkgCustomerEmail',
    'pkgSpecialRequest', 'pkgTemplateKey', 'pkgCancellationPolicy', 'pkgNotes'].forEach(id => setVal(id, ''));
 
   const s = await dbGetSetting('settings') || {};
@@ -130,7 +331,10 @@ async function openBuilder() {
   applyHotelStayOrder();
   recalc();
   toggleMarkupInput();
+  restoreBuilderDraft();
+  bindBuilderDraftAutosave();
   openModal('builderModal');
+  setupBuilderStepper();
 }
 
 /* ==================== EDIT PACKAGE ==================== */
@@ -177,6 +381,12 @@ async function editPackage(id) {
   setVal('pkgCustomerName', p.customerName || '');
   setVal('pkgCustomerPhone', p.customerPhone || '');
   setVal('pkgCustomerPassport', p.customerPassport || '');
+  const packageCustomer = STORE.customers.find(customer =>
+    String(customer.id) === String(p.customerId)
+  ) || STORE.customers.find(customer =>
+    p.customerPhone && String(customer.phone || '') === String(p.customerPhone)
+  );
+  setVal('pkgCustomerPassportExpiry', p.customerPassportExpiry || packageCustomer?.passportExpiry || '');
   setVal('pkgCustomerEmail', p.customerEmail || '');
   setVal('pkgCustomerNationality', p.customerNationality || 'Bangladeshi');
   setVal('pkgSpecialRequest', p.specialRequest || '');
@@ -286,7 +496,10 @@ async function editPackage(id) {
   applyHotelStayOrder();
   toggleMarkupInput();
   recalc();
+  restoreBuilderDraft();
+  bindBuilderDraftAutosave();
   openModal('builderModal');
+  setupBuilderStepper();
   toast('✏️ Edit mode', 'info');
 }
 
@@ -302,6 +515,7 @@ async function savePackage() {
   const custName = strVal('pkgCustomerName');
   const custPhone = strVal('pkgCustomerPhone');
   const custPassport = strVal('pkgCustomerPassport');
+  const custPassportExpiry = strVal('pkgCustomerPassportExpiry');
   const custEmail = strVal('pkgCustomerEmail');
   const custNationality = strVal('pkgCustomerNationality', 'Bangladeshi');
 
@@ -311,7 +525,14 @@ async function savePackage() {
   const ci = strVal('pkgCheckIn');
   const co = strVal('pkgCheckOut');
   if (ci && co && new Date(co) < new Date(ci)) { setError('pkgCheckOut', 'Invalid date'); hasError = true; }
-  if (hasError) { toast('Fix red fields', 'error'); return false; }
+  if (hasError) {
+    goToBuilderStep(4);
+    const firstInvalid = document.querySelector('#builderModal .field.has-error input, #builderModal .field.has-error select, #builderModal .field.has-error textarea');
+    firstInvalid?.focus();
+    firstInvalid?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    toast('Fix the highlighted fields before saving.', 'error');
+    return false;
+  }
 
   showLoading('Saving package...');
   try {
@@ -324,10 +545,10 @@ async function savePackage() {
 
       if (existing) {
         customerId = existing.id;
-        await dbSave(STORES.customers, { ...existing, customerName: custName, phone: custPhone, passport: custPassport, email: custEmail, nationality: custNationality, userId: existing.userId || currentUid, updatedAt: Date.now() });
+        await dbSave(STORES.customers, { ...existing, customerName: custName, phone: custPhone, passport: custPassport, passportExpiry: custPassportExpiry || existing.passportExpiry || '', email: custEmail, nationality: custNationality, userId: existing.userId || currentUid, updatedAt: Date.now() });
       } else {
         customerId = Date.now();
-        await dbSave(STORES.customers, { id: customerId, customerName: custName, phone: custPhone, passport: custPassport, email: custEmail, nationality: custNationality, userId: currentUid, payments: [], createdAt: Date.now() });
+        await dbSave(STORES.customers, { id: customerId, customerName: custName, phone: custPhone, passport: custPassport, passportExpiry: custPassportExpiry, email: custEmail, nationality: custNationality, userId: currentUid, payments: [], createdAt: Date.now() });
       }
       STORE.customers = await dbGetAll(STORES.customers);
     }
@@ -365,17 +586,28 @@ async function savePackage() {
     const packageStatus = strVal('pkgStatus', 'Draft');
     const followupDate = strVal('pkgFollowupDate') || (packageStatus === 'Follow-up' ? today() : '');
     const data = {
-      ...(previous || {}), id: editingPackageId || Date.now(), userId: previous?.userId || currentUid, refNo, name, type: strVal('pkgType', 'Standard'), status: packageStatus, checkIn: ci, checkOut: co, start: ci, end: co, nights, days, duration: nights + 'N / ' + days + 'D', validUntil: strVal('pkgValidUntil'), followupDate, reference: strVal('pkgReference'), paxAdult: t.paxAdult, paxChild: t.paxChild, paxInfant: t.paxInfant, roomSharing: strVal('roomSharing', 'double'), roomCount: intVal('roomCount', 1), childWithBed: intVal('childWithBed', 0), childNoBed: intVal('childNoBed', 0), customerId, customerName: custName, customerPhone: custPhone, customerPassport: custPassport, customerEmail: custEmail, customerNationality: custNationality, specialRequest: strVal('pkgSpecialRequest'), cancellationPolicy: strVal('pkgCancellationPolicy'), notes: strVal('pkgNotes'),
+      ...(previous || {}), id: editingPackageId || Date.now(), userId: previous?.userId || currentUid, refNo, name, type: strVal('pkgType', 'Standard'), status: packageStatus, checkIn: ci, checkOut: co, start: ci, end: co, nights, days, duration: nights + 'N / ' + days + 'D', validUntil: strVal('pkgValidUntil'), followupDate, reference: strVal('pkgReference'), paxAdult: t.paxAdult, paxChild: t.paxChild, paxInfant: t.paxInfant, roomSharing: strVal('roomSharing', 'double'), roomCount: intVal('roomCount', 1), childWithBed: intVal('childWithBed', 0), childNoBed: intVal('childNoBed', 0), customerId, customerName: custName, customerPhone: custPhone, customerPassport: custPassport, customerPassportExpiry: custPassportExpiry, customerEmail: custEmail, customerNationality: custNationality, specialRequest: strVal('pkgSpecialRequest'), cancellationPolicy: strVal('pkgCancellationPolicy'), notes: strVal('pkgNotes'),
       itinerary: cappedItin, itineraryRouteOrder, hotelStayOrder: [...hotelStayOrder], inclusions: JSON.parse(JSON.stringify(dedupeTextItems(inclusionsItems))), exclusions: JSON.parse(JSON.stringify(dedupeTextItems(exclusionsItems))), importantNotes: JSON.parse(JSON.stringify(dedupeTextItems(importantNotesItems))), paymentTerms: JSON.parse(JSON.stringify(dedupeTextItems(paymentTermsItems))), cancellationPolicyItems: JSON.parse(JSON.stringify(dedupeTextItems(cancellationPolicyItems))),
       ziyarahTransport: JSON.parse(JSON.stringify(ziyarahTransportItems)), makkahHotels: JSON.parse(JSON.stringify(makkahItems)), madinahHotels: JSON.parse(JSON.stringify(madinahItems)), flights: JSON.parse(JSON.stringify(flightItems)), transports: JSON.parse(JSON.stringify(transportItems)), visas: JSON.parse(JSON.stringify(visaItems)), services: JSON.parse(JSON.stringify(serviceItems)),
       hotelCost: t.hotelCost, flightCost: t.flightCost, transportCost: t.transportCost, visaCost: t.visaCost, serviceCost: t.serviceCost, ziyarahTransportCost: t.ziyarahTransportCost, subTotal: t.subTotal,
       vendorHotelCost: t.vendorHotelCost, vendorFlightCost: t.vendorFlightCost, vendorTransportCost: t.vendorTransportCost, vendorServiceCost: t.vendorServiceCost, vendorZiyarahCost: t.vendorZiyarahCost, vendorVisaCost: t.vendorVisaCost, totalVendorCost: t.totalVendorCost, flightProfit: t.flightProfit,
       vatPercent: t.vatPercent, vatAmount: t.vatAmount, serviceFeeAmount: t.serviceFeeAmount, markupType: t.markupType, markupPercent: t.markupPercent, markupValue: t.markupValue, markupAmount: t.markupAmount, discountAmount: t.discountAmount, advanceAmount: t.advanceAmount, dueAmount: t.dueAmount, grandTotal: t.grandTotal, actualProfit: t.actualProfit, profitMargin: t.profitMargin, perPerson: t.perPerson, showQuotationCostBreakdown: $('pkgShowQuotationCostBreakdown')?.checked !== false, showQuotationHotelPrices: $('pkgShowQuotationHotelPrices')?.checked !== false, templateKey: strVal('pkgTemplateKey'), createdAt: previous?.createdAt || Date.now(), updatedAt: Date.now()
     };
+    const activityMessage = previous
+      ? previous.status !== packageStatus
+        ? `Status changed from ${previous.status || 'Draft'} to ${packageStatus}`
+        : 'Package details updated'
+      : 'Package created';
+    data.activityLog = appendPackageActivity(data, previous ? 'package_updated' : 'package_created', activityMessage);
 
     await dbSave(STORES.packages, data);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent(editingPackageId ? 'package_updated' : 'package_created', 'package', data.id,
+        `${editingPackageId ? 'Updated' : 'Created'} ${name || 'package'} · ${packageStatus}`);
+    }
     STORE.packages = await dbGetAll(STORES.packages);
 
+    clearBuilderDraft();
     hideLoading();
     closeModal('builderModal');
     renderPackages();
@@ -397,7 +629,12 @@ async function savePackage() {
   }
 }
 
-function resetBuilder() { confirmDelete('Clear all package data?', () => { openBuilder(); }); }
+function resetBuilder() {
+  confirmDelete('Clear all package data?', () => {
+    clearBuilderDraft();
+    openBuilder();
+  });
+}
 
 function syncHotelRoomNightsFromDates(packageNights = getPackageNights()) {
   const checkIn = $('pkgCheckIn')?.value || '';

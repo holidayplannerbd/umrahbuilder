@@ -20,6 +20,7 @@ function openCustomerSetup(editId = null) {
       $('custPhone').value = c.phone || '';
       $('custEmail').value = c.email || '';
       $('custPassport').value = c.passport || '';
+      $('custPassportExpiry').value = c.passportExpiry || '';
       $('custNationality').value = c.nationality || 'Bangladeshi';
       $('custNid').value = c.nid || '';
       $('custAddress').value = c.address || '';
@@ -27,7 +28,7 @@ function openCustomerSetup(editId = null) {
     }
   } else {
     $('customerModalTitle').textContent = '👤 Add Customer';
-    ['custName','custPhone','custEmail','custPassport','custNid','custAddress','custNotes'].forEach(id => setVal(id, ''));
+    ['custName','custPhone','custEmail','custPassport','custPassportExpiry','custNid','custAddress','custNotes'].forEach(id => setVal(id, ''));
     setVal('custNationality', 'Bangladeshi');
     setVal('custEditId', '');
   }
@@ -53,6 +54,7 @@ async function saveCustomerSetup() {
       phone,
       email: strVal('custEmail'),
       passport: strVal('custPassport'),
+      passportExpiry: strVal('custPassportExpiry'),
       nationality: strVal('custNationality', 'Bangladeshi'),
       nid: strVal('custNid'),
       address: strVal('custAddress'),
@@ -62,6 +64,10 @@ async function saveCustomerSetup() {
       updatedAt: Date.now()
     };
     await dbSave(STORES.customers, data);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent(existing ? 'customer_updated' : 'customer_created', 'customer', data.id,
+        `${existing ? 'Updated' : 'Created'} customer ${name}`);
+    }
     STORE.customers = await dbGetAll(STORES.customers);
     hideLoading();
     closeModal('customerSetupModal');
@@ -89,6 +95,9 @@ function deleteCustomer(id) {
   confirmDelete(`Delete customer "${c.customerName}"?`, async () => {
     STORE.customers = STORE.customers.filter(x => x.id !== id);
     await dbDelete(STORES.customers, id);
+    if (typeof recordAuditEvent === 'function') {
+      recordAuditEvent('customer_deleted', 'customer', id, `Deleted customer ${c.customerName || id}`);
+    }
     STORE.customers = await dbGetAll(STORES.customers);
     renderCustomersTable();
     if (typeof renderDashboard === 'function') renderDashboard();
@@ -212,7 +221,7 @@ function viewCustomer(id) {
       </div>
     </div>
     <div class="detail-grid">
-      <div class="detail-block"><div class="lbl">Passport</div><div class="val">${esc(c.passport) || '—'}</div></div>
+      <div class="detail-block"><div class="lbl">Passport</div><div class="val">${esc(c.passport) || '—'}</div><div class="cell-sub">Expires: ${esc(c.passportExpiry) || 'Not recorded'}</div></div>
       <div class="detail-block"><div class="lbl">Nationality</div><div class="val">${esc(c.nationality) || '—'}</div></div>
       <div class="detail-block"><div class="lbl">NID</div><div class="val">${esc(c.nid) || '—'}</div></div>
       <div class="detail-block"><div class="lbl">Address</div><div class="val">${esc(c.address) || '—'}</div></div>
