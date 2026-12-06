@@ -19,7 +19,11 @@ function recordAuditEvent(action, entityType, entityId, summary, details = {}) {
   return dbSave(STORES.auditLogs, record).catch(error => {
     console.error('Audit log write failed:', error);
     if (typeof toast === 'function') {
-      toast('Change saved, but its audit entry could not be recorded.', 'error');
+      const permissionDenied = error.code === 'permission-denied'
+        || /Missing or insufficient permissions/i.test(error.message || '');
+      toast(permissionDenied
+        ? 'Change saved, but Firestore denied the audit log write. Deploy the latest firestore.rules and verify the user profile role.'
+        : 'Change saved, but its audit entry could not be recorded.', 'error');
     }
     return false;
   });

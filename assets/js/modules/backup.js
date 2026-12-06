@@ -29,7 +29,14 @@ async function exportBusinessBackup() {
   try {
     const collections = {};
     for (const [name, storeName] of Object.entries(BUSINESS_BACKUP_COLLECTIONS)) {
-      collections[name] = await dbGetAll(storeName);
+      try {
+        collections[name] = await dbGetAll(storeName);
+      } catch (error) {
+        if (error.code === 'permission-denied' || /Missing or insufficient permissions/i.test(error.message || '')) {
+          throw new Error(`Firestore denied access to "${name}". Confirm the signed-in account is Admin and the latest Firestore rules are deployed.`);
+        }
+        throw new Error(`Could not read "${name}" for backup: ${error.message}`);
+      }
     }
 
     const refunds = await dbGetSetting('refunds');

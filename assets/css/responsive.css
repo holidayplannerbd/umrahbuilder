@@ -4,6 +4,8 @@
    ============================================================ */
 
 @media (max-width: 1200px) {
+  .accounts-profile-header { grid-template-columns: minmax(0, 1fr); }
+  .accounts-header-actions { justify-content: flex-end; flex-wrap: wrap; }
   .stats-row { grid-template-columns: repeat(2, 1fr); }
   .charts-row { grid-template-columns: 1fr; }
   .content-row { grid-template-columns: 1fr; }

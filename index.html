@@ -724,12 +724,12 @@ Cancellation within 24 hours: No refund</textarea></div>
     <!-- ============ ACCOUNTS ============ -->
     <div class="page" id="page-accounts">
       <div class="analytics-wrapper">
-        <div class="an-profile-header">
+        <div class="an-profile-header accounts-profile-header">
           <div class="an-profile-left">
             <div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#f59e0b,#d97706);display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;flex-shrink:0">💼</div>
             <div><div class="an-profile-name">Accounts & Ledger</div><div class="an-profile-role" id="accountsPeriodLabel">Real-time financial summary</div></div>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-danger btn-sm" onclick="openRefundModal()">♻️ Add Refund</button><button class="btn btn-primary btn-sm" onclick="openCreateInvoiceModal()">🧾 Create Invoice</button><button class="btn btn-primary btn-sm" onclick="openPaymentAdviceModal()">📄 Payment Advice</button><button class="btn btn-secondary btn-sm" id="businessBackupButton" style="display:none" onclick="exportBusinessBackup()">⬇️ Backup</button><input id="businessRestoreFile" type="file" accept=".json,application/json" style="display:none" onchange="restoreBusinessBackup(event)"><button class="btn btn-secondary btn-sm" id="businessRestoreButton" style="display:none" onclick="document.getElementById('businessRestoreFile').click()">↥ Restore</button><button class="btn btn-primary btn-sm" onclick="renderAccounts()">↻ Refresh</button></div>
+          <div class="accounts-header-actions"><button class="btn btn-danger btn-sm" onclick="openRefundModal()">♻️ Add Refund</button><button class="btn btn-primary btn-sm" onclick="openCreateInvoiceModal()">🧾 Create Invoice</button><button class="btn btn-primary btn-sm" onclick="openPaymentAdviceModal()">📄 Payment Advice</button><button class="btn btn-primary btn-sm" id="businessBackupButton" style="display:none" onclick="exportBusinessBackup()">⬇️ Backup</button><input id="businessRestoreFile" type="file" accept=".json,application/json" style="display:none" onchange="restoreBusinessBackup(event)"><button class="btn btn-primary btn-sm" id="businessRestoreButton" style="display:none" onclick="document.getElementById('businessRestoreFile').click()">↥ Restore</button><button class="btn btn-primary btn-sm" onclick="renderAccounts()">↻ Refresh</button></div>
           
         </div>
         <div class="an-kpi-grid">

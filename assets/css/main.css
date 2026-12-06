@@ -861,6 +861,23 @@ body.dark .profile-box { background: var(--bg-2); }
   flex-wrap: wrap;
 }
 
+.accounts-profile-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.accounts-header-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.accounts-header-actions .btn { white-space: nowrap; }
+
 .an-profile-left { display: flex; align-items: center; gap: 14px; }
 
 .an-avatar-wrap {

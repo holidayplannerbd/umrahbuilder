@@ -34,6 +34,22 @@ function getAccountsPeriodPackages() {
   });
 }
 
+const ACCOUNTS_BILLABLE_STATUSES = new Set([
+  'confirmed',
+  'paid',
+  'visa processing',
+  'ticketed',
+  'completed'
+]);
+
+function isAccountsBillablePackage(pkg) {
+  return ACCOUNTS_BILLABLE_STATUSES.has(String(pkg?.status || '').trim().toLowerCase());
+}
+
+function getAccountsBillablePackages(packages = getAccountsPeriodPackages()) {
+  return packages.filter(isAccountsBillablePackage);
+}
+
 function getAccountsPeriodPackageIds(packages = getAccountsPeriodPackages()) {
   return new Set(packages
     .filter(pkg => pkg.id !== undefined && pkg.id !== null)
@@ -49,7 +65,6 @@ function isAccountsPeriodPayment(payment, packageIds) {
 }
 
 function isAccountsPeriodPackagePayment(payment, packageIds) {
-  if (!accountsResetAt) return true;
   return payment.packageId !== undefined
     && payment.packageId !== null
     && packageIds.has(String(payment.packageId));
@@ -76,8 +91,8 @@ async function loadRefunds() {
   return refundsCache;
 }
 
-async function saveRefunds() {
-  await dbSaveSetting('refunds', refundsCache);
+async function saveRefunds(refunds = refundsCache) {
+  await dbSaveSetting('refunds', refunds);
 }
 
 /* ⭐ Helper: Dynamic vendor cost */
@@ -95,60 +110,62 @@ function getPackageVendorCost(p) {
 /* ==================== CALC ACCOUNTS TOTALS ==================== */
 function calcAccountsTotals() {
   const packages = getAccountsPeriodPackages();
+  const billablePackages = getAccountsBillablePackages(packages);
   const packageIds = getAccountsPeriodPackageIds(packages);
-  const activePackages = packages.filter(p => p.status === 'Paid');
+  const billablePackageIds = getAccountsPeriodPackageIds(billablePackages);
 
-  let totalSale = 0;
-  activePackages.forEach(p => { totalSale += Number(p.grandTotal || 0); });
+  const totalSale = billablePackages.reduce((sum, pkg) =>
+    sum + Math.max(0, Number(pkg.grandTotal || 0)), 0);
 
   let vendorBill = 0;
-  const totalVendorCost = activePackages.reduce((sum, p) => sum + getPackageVendorCost(p), 0);
-  packages.forEach(p => {
-    const packageBills = getPackageVendorBillMap(p);
+  const totalVendorCost = billablePackages.reduce((sum, pkg) =>
+    sum + getPackageVendorCost(pkg), 0);
+  billablePackages.forEach(pkg => {
+    const packageBills = getPackageVendorBillMap(pkg);
     Object.values(packageBills).forEach(amount => {
       vendorBill += Number(amount || 0);
     });
   });
 
   let customerPaid = 0;
-  let customerPaidForPeriodPackages = 0;
+  let customerPaidForBillablePackages = 0;
   STORE.customers.forEach(c => {
     (c.payments || []).forEach(pm => {
       if (isAccountsPeriodPayment(pm, packageIds)) {
         const amount = Math.max(0, Number(pm.amount || 0));
         customerPaid += amount;
-        if (isAccountsPeriodPackagePayment(pm, packageIds)) {
-          customerPaidForPeriodPackages += amount;
+        if (isAccountsPeriodPackagePayment(pm, billablePackageIds)) {
+          customerPaidForBillablePackages += amount;
         }
       }
     });
   });
-  activePackages.forEach(p => {
-    const adv = getPackageAdvance(p);
+  billablePackages.forEach(pkg => {
+    const adv = getPackageAdvance(pkg);
     if (adv <= 0) return;
     let recorded = false;
     STORE.customers.forEach(c => {
       if (recorded) return;
       (c.payments || []).forEach(pm => {
-        if (packageIds.has(String(p.id))
-          && String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
+        if (billablePackageIds.has(String(pkg.id))
+          && String(pm.packageId) === String(pkg.id) && pm.isAdvance) recorded = true;
       });
     });
     if (!recorded) {
       customerPaid += adv;
-      customerPaidForPeriodPackages += adv;
+      customerPaidForBillablePackages += adv;
     }
   });
 
   let vendorPaid = 0;
-  let vendorPaidForPeriodPackages = 0;
+  let vendorPaidForBillablePackages = 0;
   STORE.vendors.forEach(v => {
     (v.payments || []).forEach(pm => {
       if (isAccountsPeriodPayment(pm, packageIds)) {
         const amount = Math.max(0, Number(pm.amount || 0));
         vendorPaid += amount;
-        if (isAccountsPeriodPackagePayment(pm, packageIds)) {
-          vendorPaidForPeriodPackages += amount;
+        if (isAccountsPeriodPackagePayment(pm, billablePackageIds)) {
+          vendorPaidForBillablePackages += amount;
         }
       }
     });
@@ -159,8 +176,8 @@ function calcAccountsTotals() {
     totalRefund += Math.max(0, Number(r.amount || 0));
   });
 
-  const customerDue = Math.max(0, totalSale - customerPaidForPeriodPackages);
-  const vendorDue = Math.max(0, vendorBill - vendorPaidForPeriodPackages);
+  const customerDue = Math.max(0, totalSale - customerPaidForBillablePackages);
+  const vendorDue = Math.max(0, vendorBill - vendorPaidForBillablePackages);
   const cashInHand = customerPaid - vendorPaid - totalRefund;
   const netProfit = totalSale - totalVendorCost - totalRefund;
   const profitMargin = totalSale > 0 ? (netProfit / totalSale) * 100 : 0;
@@ -262,8 +279,7 @@ function renderCashFlowForecast() {
       && `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}` === dateKey;
   };
   (STORE.packages || []).forEach(pkg => {
-    const status = String(pkg.status || '').trim().toLowerCase();
-    if (status === 'cancelled' || ['draft', 'quote', 'follow-up'].includes(status)) return;
+    if (!isAccountsBillablePackage(pkg)) return;
     const tripDate = String(pkg.checkIn || pkg.start || '');
     const parsedTripDate = /^\d{4}-\d{2}-\d{2}$/.test(tripDate)
       ? new Date(`${tripDate}T00:00:00`)
@@ -432,10 +448,9 @@ function renderAccountsCustomerDue() {
   if (!tbody) return;
 
   const map = {};
-  const packages = getAccountsPeriodPackages();
+  const packages = getAccountsBillablePackages();
   const packageIds = getAccountsPeriodPackageIds(packages);
   packages.forEach(p => {
-    if (p.status !== 'Paid') return;
     const key = p.customerId || p.customerPhone || p.customerName || ('anon-' + p.id);
     if (!map[key]) {
       map[key] = {
@@ -556,7 +571,7 @@ function renderAccountsVendorDue() {
   if (!tbody) return;
 
   const vendorBillMap = {};
-  const packages = getAccountsPeriodPackages();
+  const packages = getAccountsBillablePackages();
   const packageIds = getAccountsPeriodPackageIds(packages);
 
   packages.forEach(p => {
@@ -716,16 +731,92 @@ function renderAccountsRefundHistory() {
 }
 
 /* ==================== OPEN REFUND MODAL ==================== */
+function refundPackageBelongsToCustomer(pkg, customer) {
+  if (!pkg || !customer) return false;
+  if (pkg.customerId !== undefined && pkg.customerId !== null && pkg.customerId !== '') {
+    return String(pkg.customerId) === String(customer.id);
+  }
+  return !!(pkg.customerPhone && customer.phone
+    && String(pkg.customerPhone) === String(customer.phone));
+}
+
+function getCustomerRefundPackages(customer) {
+  return (STORE.packages || []).filter(pkg =>
+    String(pkg.status || '').trim().toLowerCase() !== 'cancelled'
+      && refundPackageBelongsToCustomer(pkg, customer)
+  );
+}
+
+function getRefundPaidAmount(customer, packageId = null) {
+  if (!customer) return 0;
+  const payments = Array.isArray(customer.payments) ? customer.payments : [];
+  let paid = payments.reduce((sum, payment) => {
+    if (packageId !== null && packageId !== undefined
+      && String(payment.packageId) !== String(packageId)) return sum;
+    return sum + Math.max(0, Number(payment.amount) || 0);
+  }, 0);
+
+  (STORE.packages || []).forEach(pkg => {
+    if (!refundPackageBelongsToCustomer(pkg, customer)
+      || (packageId !== null && packageId !== undefined
+        && String(pkg.id) !== String(packageId))) return;
+    const advanceRecorded = payments.some(payment =>
+      String(payment.packageId) === String(pkg.id) && payment.isAdvance
+    );
+    if (!advanceRecorded) paid += getPackageAdvance(pkg);
+  });
+  return paid;
+}
+
+function getRefundableAmount(customer, packageId = null) {
+  if (!customer) return 0;
+  const hasPackage = packageId !== null && packageId !== undefined;
+  const paid = getRefundPaidAmount(customer, hasPackage ? packageId : null);
+  const refunded = (refundsCache || []).reduce((sum, refund) => {
+    if (String(refund.customerId) !== String(customer.id)) return sum;
+    if (hasPackage && String(refund.packageId || '') !== String(packageId)) return sum;
+    return sum + Math.max(0, Number(refund.amount) || 0);
+  }, 0);
+  return Math.max(0, paid - refunded);
+}
+
+function updateRefundPackageOptions() {
+  const customerId = document.getElementById('refundCustomer')?.value || '';
+  const select = document.getElementById('refundPackage');
+  if (!select) return;
+  const previous = select.value;
+  const customer = (STORE.customers || []).find(item => String(item.id) === String(customerId));
+  const packages = customer ? getCustomerRefundPackages(customer) : [];
+  select.innerHTML = '<option value="">-- No specific package --</option>' + packages.map(pkg =>
+    `<option value="${escapeAttr(pkg.id)}">${esc(pkg.name || 'Untitled')} · ${esc(pkg.refNo || '')} · ${fmt(pkg.grandTotal)}</option>`
+  ).join('');
+  select.value = packages.some(pkg => String(pkg.id) === String(previous)) ? previous : '';
+  select.disabled = !customer;
+  updateRefundSummary();
+}
+
 function openRefundModal(preselectedCustomerId = null, preselectedPackageId = null) {
   const customers = STORE.customers.slice();
-  const packages = STORE.packages.filter(p => p.status !== 'Cancelled');
+  let customerId = preselectedCustomerId;
+  if ((customerId === null || customerId === undefined) && preselectedPackageId !== null) {
+    const preselectedPackage = (STORE.packages || []).find(pkg =>
+      String(pkg.id) === String(preselectedPackageId)
+    );
+    customerId = customers.find(customer =>
+      refundPackageBelongsToCustomer(preselectedPackage, customer)
+    )?.id ?? null;
+  }
+  const selectedCustomer = customers.find(customer =>
+    String(customer.id) === String(customerId)
+  );
+  const packages = selectedCustomer ? getCustomerRefundPackages(selectedCustomer) : [];
 
   const custOpts = customers.map(c =>
-    `<option value="${c.id}" ${preselectedCustomerId === c.id ? 'selected' : ''}>${esc(c.customerName)} · ${esc(c.phone || '')}</option>`
+    `<option value="${escapeAttr(c.id)}" ${String(customerId) === String(c.id) ? 'selected' : ''}>${esc(c.customerName)} · ${esc(c.phone || '')}</option>`
   ).join('');
 
   const pkgOpts = packages.map(p =>
-    `<option value="${p.id}" ${preselectedPackageId === p.id ? 'selected' : ''}>${esc(p.name || 'Untitled')} · ${esc(p.refNo || '')} · ${fmt(p.grandTotal)}</option>`
+    `<option value="${escapeAttr(p.id)}" ${String(preselectedPackageId) === String(p.id) ? 'selected' : ''}>${esc(p.name || 'Untitled')} · ${esc(p.refNo || '')} · ${fmt(p.grandTotal)}</option>`
   ).join('');
 
   const html = `
@@ -739,19 +830,19 @@ function openRefundModal(preselectedCustomerId = null, preselectedPackageId = nu
           <div class="grid-2">
             <div class="field" style="grid-column:1/-1">
               <label>Customer *</label>
-              <select id="refundCustomer" onchange="updateRefundSummary()">
+              <select id="refundCustomer" onchange="updateRefundPackageOptions()">
                 <option value="">-- Choose Customer --</option>${custOpts}
               </select>
             </div>
             <div class="field" style="grid-column:1/-1">
               <label>Package (optional)</label>
-              <select id="refundPackage" onchange="updateRefundSummary()">
+              <select id="refundPackage" onchange="updateRefundSummary()" ${selectedCustomer ? '' : 'disabled'}>
                 <option value="">-- No specific package --</option>${pkgOpts}
               </select>
             </div>
             <div class="field">
               <label>Amount (৳) *</label>
-              <input type="number" id="refundAmount" min="0" oninput="updateRefundSummary()">
+              <input type="number" id="refundAmount" min="0" step="0.01" oninput="updateRefundSummary()">
             </div>
             <div class="field">
               <label>Date</label>
@@ -785,8 +876,9 @@ function openRefundModal(preselectedCustomerId = null, preselectedPackageId = nu
           </div>
           <div style="margin-top:14px;padding:14px;background:linear-gradient(135deg,var(--red-bg),var(--card));border-radius:10px;border-left:3px solid var(--red);font-size:12.5px;line-height:2">
             <div>💡 <b>Package Bill:</b> <span id="refundPkgBill" style="font-weight:800">৳0</span></div>
-            <div>✅ <b>Customer Paid:</b> <span id="refundCustPaid" style="color:var(--green);font-weight:800">৳0</span></div>
-            <div>♻️ <b>Suggested Refund:</b> <span id="refundMax" style="color:var(--red);font-weight:800">৳0</span></div>
+            <div>✅ <b id="refundPaidLabel">Customer Paid:</b> <span id="refundCustPaid" style="color:var(--green);font-weight:800">৳0</span></div>
+            <div>♻️ <b>Maximum Refund:</b> <span id="refundMax" style="color:var(--red);font-weight:800">৳0</span></div>
+            <div id="refundLimitMessage" role="status" style="color:var(--red);font-weight:700"></div>
           </div>
         </div>
         <div class="modal-foot">
@@ -801,61 +893,78 @@ function openRefundModal(preselectedCustomerId = null, preselectedPackageId = nu
   `;
   document.getElementById('modalsContainer').insertAdjacentHTML('beforeend', html);
   if ($('refundDate')) $('refundDate').value = today();
-  updateRefundSummary();
+  updateRefundPackageOptions();
 }
 
 function updateRefundSummary() {
-  const custId = parseInt(document.getElementById('refundCustomer')?.value || 0);
-  const pkgId = parseInt(document.getElementById('refundPackage')?.value || 0);
-
-  let pkgBill = 0, custPaid = 0;
-
-  if (pkgId) {
-    const p = STORE.packages.find(x => x.id === pkgId);
-    if (p) pkgBill = Number(p.grandTotal || 0);
-  }
-
-  if (custId) {
-    const c = STORE.customers.find(x => x.id === custId);
-    if (c) {
-      (c.payments || []).forEach(pm => { custPaid += Math.max(0, Number(pm.amount || 0)); });
-      STORE.packages.forEach(p => {
-        if (p.customerId !== c.id && p.customerPhone !== c.phone) return;
-        const adv = getPackageAdvance(p);
-        if (adv <= 0) return;
-        let recorded = false;
-        (c.payments || []).forEach(pm => {
-          if (String(pm.packageId) === String(p.id) && pm.isAdvance) recorded = true;
-        });
-        if (!recorded) custPaid += adv;
-      });
-    }
-  }
+  const customerId = document.getElementById('refundCustomer')?.value || '';
+  const packageId = document.getElementById('refundPackage')?.value || '';
+  const customer = (STORE.customers || []).find(item => String(item.id) === String(customerId));
+  const pkg = packageId
+    ? (STORE.packages || []).find(item => String(item.id) === String(packageId))
+    : null;
+  const packageMatchesCustomer = !packageId
+    || (String(pkg?.status || '').trim().toLowerCase() !== 'cancelled'
+      && refundPackageBelongsToCustomer(pkg, customer));
+  const paid = customer && packageMatchesCustomer
+    ? getRefundPaidAmount(customer, packageId || null)
+    : 0;
+  const maximum = customer && packageMatchesCustomer
+    ? getRefundableAmount(customer, packageId || null)
+    : 0;
+  const amountInput = document.getElementById('refundAmount');
+  const amount = Number(amountInput?.value || 0);
+  if (amountInput) amountInput.max = maximum.toFixed(2);
 
   const el1 = document.getElementById('refundPkgBill');
   const el2 = document.getElementById('refundCustPaid');
   const el3 = document.getElementById('refundMax');
-  if (el1) el1.textContent = fmt(pkgBill);
-  if (el2) el2.textContent = fmt(custPaid);
-  if (el3) el3.textContent = fmt(custPaid);
+  const paidLabel = document.getElementById('refundPaidLabel');
+  const limitMessage = document.getElementById('refundLimitMessage');
+  if (el1) el1.textContent = fmt(packageMatchesCustomer ? Number(pkg?.grandTotal || 0) : 0);
+  if (el2) el2.textContent = fmt(paid);
+  if (el3) el3.textContent = fmt(maximum);
+  if (paidLabel) paidLabel.textContent = packageId ? 'Package Paid:' : 'Customer Paid:';
+  if (limitMessage) limitMessage.textContent = amount > maximum
+    ? `Refund cannot exceed ${fmt(maximum)}.`
+    : '';
 }
 
 async function saveRefund() {
-  const custId = parseInt(document.getElementById('refundCustomer')?.value || 0);
-  const pkgId = parseInt(document.getElementById('refundPackage')?.value || 0);
-  const amount = parseFloat(document.getElementById('refundAmount')?.value) || 0;
+  const custId = document.getElementById('refundCustomer')?.value || '';
+  const pkgId = document.getElementById('refundPackage')?.value || '';
+  const amount = Number(document.getElementById('refundAmount')?.value || 0);
   const date = document.getElementById('refundDate')?.value || today();
   const method = document.getElementById('refundMethod')?.value || 'Cash';
   const reason = document.getElementById('refundReason')?.value || 'Cancellation';
   const notes = document.getElementById('refundNotes')?.value || '';
 
   if (!custId) { toast('Customer select করুন', 'error'); return; }
-  if (amount <= 0) { toast('Amount দিন', 'error'); return; }
+  if (!Number.isFinite(amount) || amount <= 0) { toast('Amount দিন', 'error'); return; }
+  if (Math.abs(amount * 100 - Math.round(amount * 100)) > 1e-7) {
+    toast('Use no more than two decimal places.', 'error');
+    return;
+  }
 
-  const customer = STORE.customers.find(x => x.id === custId);
-  const pkg = pkgId ? STORE.packages.find(x => x.id === pkgId) : null;
+  const customer = STORE.customers.find(x => String(x.id) === String(custId));
+  const pkg = pkgId ? STORE.packages.find(x => String(x.id) === String(pkgId)) : null;
+  if (!customer) { toast('Customer not found. Refresh and try again.', 'error'); return; }
+  if (pkgId && (!pkg
+    || String(pkg.status || '').trim().toLowerCase() === 'cancelled'
+    || !refundPackageBelongsToCustomer(pkg, customer))) {
+    toast('That package is not linked to this customer. Choose a valid package.', 'error');
+    return;
+  }
+  const maximum = getRefundableAmount(customer, pkgId || null);
+  if (Math.round(amount * 100) > Math.round(maximum * 100)) {
+    toast(`Refund cannot exceed ${fmt(maximum)}.`, 'error');
+    updateRefundSummary();
+    return;
+  }
 
   showLoading('Saving refund...');
+  let refundSaved = false;
+  let packageUpdated = !pkg;
   try {
     const refund = {
       id: 'ref_' + Date.now(),
@@ -868,26 +977,35 @@ async function saveRefund() {
       createdAt: Date.now()
     };
 
-    refundsCache.push(refund);
-    await saveRefunds();
+    const nextRefunds = [...(refundsCache || []), refund];
+    await dbSaveSetting('refunds', nextRefunds);
+    refundsCache = nextRefunds;
+    refundSaved = true;
+    updateRefundSummary();
     if (typeof recordAuditEvent === 'function') {
       recordAuditEvent('refund_recorded', 'refund', refund.id,
         `Refund recorded · ${fmt(amount)} · ${customer?.customerName || 'Customer'}`);
     }
 
     if (pkg) {
-      pkg.status = 'Cancelled';
-      pkg.refunded = true;
-      pkg.refundAmount = (pkg.refundAmount || 0) + amount;
-      pkg.updatedAt = Date.now();
-      await dbSave(STORES.packages, pkg);
+      const updatedPackage = {
+        ...pkg,
+        status: 'Cancelled',
+        refunded: true,
+        refundAmount: (Number(pkg.refundAmount) || 0) + amount,
+        updatedAt: Date.now()
+      };
+      await dbSave(STORES.packages, updatedPackage);
+      packageUpdated = true;
       STORE.packages = await dbGetAll(STORES.packages);
     }
 
     hideLoading();
     document.getElementById('refundModal')?.remove();
-    renderAccounts();
+    await renderAccounts();
     if (typeof renderDashboard === 'function') renderDashboard();
+    if (typeof renderAnalytics === 'function') renderAnalytics();
+    if (typeof renderReports === 'function') renderReports();
     if (typeof renderPackages === 'function') renderPackages();
 
     if (typeof addNotification === 'function') {
@@ -901,15 +1019,29 @@ async function saveRefund() {
     toast('✅ Refund saved');
   } catch (e) {
     hideLoading();
-    toast('Failed: ' + e.message, 'error');
+    const message = !refundSaved
+      ? 'Failed: ' + e.message
+      : pkg && !packageUpdated
+        ? 'Refund was recorded, but the linked package could not be updated: ' + e.message
+        : 'Refund was recorded, but a follow-up refresh failed: ' + e.message;
+    toast(message, 'error');
   }
 }
 
 async function deleteRefund(id) {
   confirmDelete('Delete this refund entry?', async () => {
-    refundsCache = refundsCache.filter(r => r.id !== id);
-    await saveRefunds();
-    renderAccounts();
+    const nextRefunds = (refundsCache || []).filter(refund => refund.id !== id);
+    try {
+      await saveRefunds(nextRefunds);
+    } catch (error) {
+      toast('Refund could not be deleted: ' + error.message, 'error');
+      return;
+    }
+    refundsCache = nextRefunds;
+    await renderAccounts();
+    if (typeof renderDashboard === 'function') renderDashboard();
+    if (typeof renderAnalytics === 'function') renderAnalytics();
+    if (typeof renderReports === 'function') renderReports();
     toast('Refund deleted', 'warning');
   });
 }
@@ -2082,6 +2214,7 @@ async function saveAndPrintInvoice() {
     if (typeof renderDashboard === 'function') renderDashboard();
     if (typeof renderAnalytics === 'function') renderAnalytics();
     if (typeof renderAccounts === 'function') await renderAccounts();
+    if (paymentSaved && typeof renderReports === 'function') renderReports();
     hideLoading();
     toast(existing ? '✅ Invoice updated in Documents' : '✅ Invoice saved to Documents → Customer Bill');
     if (document.getElementById('docList') && typeof renderDocuments === 'function') renderDocuments();
