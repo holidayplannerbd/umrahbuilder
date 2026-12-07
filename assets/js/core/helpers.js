@@ -72,6 +72,43 @@ function escapeAttr(s) {
   return esc(s);
 }
 
+const externalLibraryUrls = {
+  html2pdf: 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.1/dist/html2pdf.bundle.min.js',
+  XLSX: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
+};
+const externalLibraryLoads = new Map();
+
+function loadExternalLibrary(name) {
+  if (window[name]) return Promise.resolve(window[name]);
+  if (!externalLibraryUrls[name]) {
+    return Promise.reject(new Error(`Unknown external library: ${name}`));
+  }
+  if (externalLibraryLoads.has(name)) return externalLibraryLoads.get(name);
+
+  const load = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = externalLibraryUrls[name];
+    script.async = true;
+    script.onload = () => {
+      if (window[name]) {
+        resolve(window[name]);
+      } else {
+        externalLibraryLoads.delete(name);
+        reject(new Error(`${name} failed to initialize`));
+      }
+    };
+    script.onerror = () => {
+      externalLibraryLoads.delete(name);
+      script.remove();
+      reject(new Error(`Unable to load ${name}`));
+    };
+    document.head.appendChild(script);
+  });
+
+  externalLibraryLoads.set(name, load);
+  return load;
+}
+
 /* ==================== VALUE HELPERS ==================== */
 function numVal(id, fallback = 0) {
   const el = $(id);

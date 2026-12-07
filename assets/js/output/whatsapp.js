@@ -147,8 +147,10 @@ async function waWithPDF() {
   showLoading('Generating PDF...');
 
   try {
-    /* Generate quotation first */
-    await printQuotation(id);
+    await Promise.all([
+      loadExternalLibrary('html2pdf'),
+      printQuotation(id)
+    ]);
     await new Promise(r => setTimeout(r, 400));
 
     const el = document.getElementById('umrahPrintArea');

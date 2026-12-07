@@ -386,6 +386,13 @@
 /* ============================================================
    DOCUMENTS GRID
    ============================================================ */
+.doc-category-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
 .doc-grid {
   display: grid;
   grid-template-columns: repeat(4, 1fr);

@@ -306,6 +306,7 @@ function globalSearchHandler(q) {
     }
   }
   window.globalSearchResults = results.slice(0, 20);
+  window.globalSearchActiveIndex = 0;
   renderGlobalSearchResults(query);
 }
 
@@ -314,10 +315,12 @@ function renderGlobalSearchResults(query) {
   if (!resultsEl) return;
   const results = window.globalSearchResults || [];
   if (!query) {
+    $('globalSearchInput')?.removeAttribute('aria-activedescendant');
     resultsEl.innerHTML = '<div class="global-search-hint"><span>⌕</span><div><b>Search across your workspace</b><small>Try a customer name, package reference or vendor phone</small></div></div>';
     return;
   }
   if (!results.length) {
+    $('globalSearchInput')?.removeAttribute('aria-activedescendant');
     resultsEl.innerHTML = `<div class="global-search-empty">No results for “${esc(query)}”</div>`;
     return;
   }
@@ -325,7 +328,7 @@ function renderGlobalSearchResults(query) {
   const icons = { package: '🕋', customer: '👤', vendor: '🏢' };
   const labels = { package: 'PACKAGE', customer: 'CUSTOMER', vendor: 'VENDOR' };
   resultsEl.innerHTML = results.map((result, index) => `
-    <button type="button" class="global-search-result" role="option" aria-selected="${index === 0 ? 'true' : 'false'}"
+    <button type="button" class="global-search-result" id="globalSearchOption${index}" role="option" aria-selected="${index === Number(window.globalSearchActiveIndex || 0) ? 'true' : 'false'}"
       onclick="openGlobalSearchResult('${result.type}', ${Number(result.id)})">
       <span class="global-search-result-icon">${icons[result.type]}</span>
       <span class="global-search-result-copy"><b>${esc(result.title)}</b><small>${esc(result.subtitle || 'Open record')}</small></span>
@@ -338,6 +341,8 @@ function openGlobalSearch() {
   const input = $('globalSearchInput');
   if (!input) return;
   input.value = '';
+  window.globalSearchActiveIndex = 0;
+  input.removeAttribute('aria-activedescendant');
   globalSearchHandler('');
   openModal('globalSearchModal');
   setTimeout(() => input.focus(), 0);
@@ -352,9 +357,20 @@ function handleGlobalSearchKeydown(event) {
     closeGlobalSearch();
     return;
   }
+  const results = window.globalSearchResults || [];
+  if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
+    event.preventDefault();
+    const direction = event.key === 'ArrowDown' ? 1 : -1;
+    const current = Number(window.globalSearchActiveIndex || 0);
+    window.globalSearchActiveIndex = (current + direction + results.length) % results.length;
+    renderGlobalSearchResults(($('globalSearchInput')?.value || '').trim().toLowerCase());
+    $('globalSearchInput')?.setAttribute('aria-activedescendant', `globalSearchOption${window.globalSearchActiveIndex}`);
+    $('globalSearchOption' + window.globalSearchActiveIndex)?.scrollIntoView({ block: 'nearest' });
+    return;
+  }
   if (event.key === 'Enter') {
-    const first = (window.globalSearchResults || [])[0];
-    if (first) openGlobalSearchResult(first.type, Number(first.id));
+    const selected = results[Number(window.globalSearchActiveIndex || 0)];
+    if (selected) openGlobalSearchResult(selected.type, Number(selected.id));
   }
 }
 
@@ -370,7 +386,8 @@ async function openGlobalSearchResult(type, id) {
     await nav('packages', document.querySelector('[data-page=packages]'));
     viewPackage(Number(id));
   } else if (type === 'customer') {
-    openCustomerLedger(Number(id));
+    await nav('customers', document.querySelector('[data-page=customers]'));
+    viewCustomer(Number(id));
   } else if (type === 'vendor') {
     openVendorLedger(Number(id));
   }

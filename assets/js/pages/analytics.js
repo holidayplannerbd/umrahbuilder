@@ -341,17 +341,16 @@ function renderAnalyticsCharts(packages, statusCounts) {
 }
 
 /* ==================== EXPORT EXCEL ==================== */
-function exportAnalyticsExcel() {
-  if (typeof XLSX === 'undefined') {
-    toast('Excel library not loaded', 'error');
+async function exportAnalyticsExcel() {
+  const packages = STORE.packages.filter(p => p.status === 'Paid');
+  if (!packages.length) {
+    toast('No data to export', 'warning');
     return;
   }
+
+  showLoading('Preparing Excel export...');
   try {
-    const packages = STORE.packages.filter(p => p.status === 'Paid');
-    if (!packages.length) {
-      toast('No data to export', 'warning');
-      return;
-    }
+    await loadExternalLibrary('XLSX');
 
     const rows = packages.map(p => {
       const customerSell = p.grandTotal || 0;
@@ -411,6 +410,8 @@ function exportAnalyticsExcel() {
   } catch (e) {
     console.error(e);
     toast('Export failed: ' + e.message, 'error');
+  } finally {
+    hideLoading();
   }
 }
 
@@ -425,10 +426,6 @@ async function importAnalyticsData(event) {
   const file = event.target.files[0];
   if (!file) return;
 
-  if (typeof XLSX === 'undefined') {
-    toast('Excel library not loaded', 'error');
-    return;
-  }
   if (!confirm('⚠️ এই operation পুরনো data replace করবে!\n\nContinue?')) {
     event.target.value = '';
     return;
@@ -436,6 +433,7 @@ async function importAnalyticsData(event) {
 
   showLoading('Importing data...');
   try {
+    await loadExternalLibrary('XLSX');
     const data = await file.arrayBuffer();
     const wb = XLSX.read(data, { type: 'array' });
     const ws = wb.Sheets[wb.SheetNames[0]];

@@ -613,10 +613,14 @@ function renderDashboardFocus() {
     const due = rows.reduce((sum, row) => sum + Math.max(0, Number(row.due || 0)), 0);
     return { count: total.count + (due > 0 ? 1 : 0), amount: total.amount + due };
   }, { count: 0, amount: 0 });
+  const travelAlertCount = typeof getUpcomingTravelRequirementAlerts === 'function'
+    ? getUpcomingTravelRequirementAlerts(STORE.packages || [], todayDate, 30).length
+    : 0;
 
   const focusItems = [
     { icon: '📋', label: 'Tasks due', count: dueTasks, detail: dueTasks ? 'Overdue or due today' : 'No urgent tasks', page: 'tasks', color: 'var(--blue)' },
     { icon: '🔔', label: 'Follow-ups', count: dueFollowups, detail: dueFollowups ? 'Ready for a follow-up' : 'All follow-ups are clear', page: 'followups', color: 'var(--purple)' },
+    { icon: '🧳', label: 'Travel alerts', count: travelAlertCount, detail: 'Departures in the next 30 days', page: 'packages', color: 'var(--amber)' },
     { icon: '💰', label: 'Customer due', count: customerTotals.count, detail: fmt(customerTotals.amount), page: 'accounts', color: 'var(--red)' },
     { icon: '💸', label: 'Vendor due', count: vendorTotals.count, detail: fmt(vendorTotals.amount), page: 'accounts', color: 'var(--blue)' }
   ].filter(item => typeof canAccessPage !== 'function' || canAccessPage(item.page));

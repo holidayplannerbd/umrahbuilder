@@ -653,6 +653,7 @@ async function downloadPDF() {
 
   toast('Generating PDF...', 'info');
   try {
+    await loadExternalLibrary('html2pdf');
     const footerImage = el.querySelector('.pdf-footer img');
     if (footerImage && !footerImage.complete) {
       await new Promise(resolve => {

@@ -169,6 +169,79 @@ function renderCustomersTable() {
   }).join('');
 }
 
+function getCustomerActivityTimestamp(value) {
+  if (value === undefined || value === null || value === '') return null;
+  if (value && typeof value.toDate === 'function') value = value.toDate();
+  else if (value && Number.isFinite(value.seconds)) return value.seconds * 1000;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value < 1000000000000 ? value * 1000 : value;
+  }
+  const timestamp = new Date(value).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function renderCustomerActivityTimeline(customer, packages, payments) {
+  const packageIds = new Set(packages.map(pkg => String(pkg.id)));
+  const activities = [];
+
+  packages.forEach(pkg => activities.push({
+    type: 'package',
+    icon: '📦',
+    title: 'Package added',
+    detail: `${pkg.name || 'Untitled package'} · ${pkg.status || 'Draft'}`,
+    timestamp: getCustomerActivityTimestamp(pkg.createdAt)
+  }));
+  payments.forEach(payment => {
+    const packageName = packageIds.has(String(payment.packageId))
+      ? packages.find(pkg => String(pkg.id) === String(payment.packageId))?.name
+      : '';
+    activities.push({
+      type: 'payment',
+      icon: '💰',
+      title: 'Payment received',
+      detail: [
+        fmt(payment.amount || 0),
+        payment.method || 'Cash',
+        packageName || (payment.packageId ? 'Package payment' : 'Unallocated payment')
+      ].join(' · '),
+      timestamp: getCustomerActivityTimestamp(payment.createdAt || payment.date)
+    });
+  });
+
+  const refunds = (typeof refundsCache !== 'undefined' && Array.isArray(refundsCache))
+    ? refundsCache.filter(refund =>
+      String(refund.customerId || '') === String(customer.id)
+      || (!refund.customerId && packageIds.has(String(refund.packageId)))
+    )
+    : [];
+  refunds.forEach(refund => activities.push({
+    type: 'refund',
+    icon: '♻️',
+    title: 'Refund issued',
+    detail: [fmt(refund.amount || 0), refund.reason || 'Refund'].join(' · '),
+    timestamp: getCustomerActivityTimestamp(refund.createdAt || refund.date)
+  }));
+
+  activities.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+  if (!activities.length) {
+    return '<div class="customer-activity-empty">No package, payment or refund activity recorded yet.</div>';
+  }
+
+  const visibleActivities = activities.slice(0, 8);
+  return `<div class="customer-activity-list">${visibleActivities.map(activity => `
+    <article class="customer-activity-item">
+      <span class="customer-activity-icon" aria-hidden="true">${activity.icon}</span>
+      <div class="customer-activity-copy">
+        <b>${esc(activity.title)}</b>
+        <small>${esc(activity.detail)}</small>
+      </div>
+      <time>${activity.timestamp ? esc(new Date(activity.timestamp).toLocaleString()) : 'Date not recorded'}</time>
+    </article>
+  `).join('')}</div>${activities.length > visibleActivities.length
+    ? `<div class="customer-activity-more">Showing 8 of ${activities.length} recent activities</div>`
+    : ''}`;
+}
+
 function viewCustomer(id) {
   const c = STORE.customers.find(x => x.id === id);
   if (!c) return;
@@ -240,6 +313,10 @@ function viewCustomer(id) {
         <div style="font-size:20px;font-weight:900;color:${t.due > 0 ? 'var(--red)' : 'var(--green)'}">${fmt(t.due)}</div>
       </div>
     </div>
+    <section class="customer-activity" id="customerActivityTimeline" aria-labelledby="customerActivityTitle">
+      <h4 id="customerActivityTitle">🕘 Recent Activity</h4>
+      ${renderCustomerActivityTimeline(c, pkgs, payments)}
+    </section>
     <h4 style="font-size:13px;font-weight:800;text-transform:uppercase;letter-spacing:1px;color:var(--text-2);margin-bottom:10px">📦 Packages (${pkgs.length})</h4>
     ${pkgList}
     <div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 10px;flex-wrap:wrap;gap:8px">
@@ -253,6 +330,22 @@ function viewCustomer(id) {
   `;
 
   $('customerViewBody').innerHTML = html;
-  $('customerViewModal').querySelector('h2').textContent = '👤 Customer Details';
+  const customerModal = $('customerViewModal');
+  customerModal.dataset.customerId = String(c.id);
+  customerModal.querySelector('h2').textContent = '👤 Customer Details';
   openModal('customerViewModal');
+
+  if (typeof canAccessPage === 'function' && canAccessPage('accounts')
+    && typeof loadRefunds === 'function') {
+    loadRefunds().then(() => {
+      const currentModal = $('customerViewModal');
+      const timeline = $('customerActivityTimeline');
+      if (timeline && currentModal?.dataset.customerId === String(c.id)) {
+        timeline.innerHTML = `<h4 id="customerActivityTitle">🕘 Recent Activity</h4>${renderCustomerActivityTimeline(c, pkgs, payments)}`;
+      }
+    }).catch(error => {
+      console.error('Could not load customer refund activity:', error);
+      toast('Refund activity could not be loaded: ' + error.message, 'error');
+    });
+  }
 }

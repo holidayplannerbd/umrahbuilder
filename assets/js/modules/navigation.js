@@ -26,6 +26,44 @@ const TITLES = {
   settings: ['Settings', 'Company & preferences']
 };
 
+function toggleMobileNav() {
+  if (document.body.classList.contains('mobile-nav-open')) {
+    closeMobileNav(true);
+    return;
+  }
+
+  document.body.classList.add('mobile-nav-open');
+  const toggle = document.getElementById('mobileNavToggle');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', 'true');
+    toggle.setAttribute('aria-label', 'Close navigation menu');
+    toggle.title = 'Close menu';
+  }
+}
+
+function closeMobileNav(restoreFocus = false) {
+  document.body.classList.remove('mobile-nav-open');
+  const toggle = document.getElementById('mobileNavToggle');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.setAttribute('aria-label', 'Open navigation menu');
+    toggle.title = 'Open menu';
+    if (restoreFocus) toggle.focus({ preventScroll: true });
+  }
+}
+
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && document.body.classList.contains('mobile-nav-open')) {
+    closeMobileNav(true);
+  }
+});
+
+window.addEventListener('resize', () => {
+  if (window.innerWidth > 768 && document.body.classList.contains('mobile-nav-open')) {
+    closeMobileNav(false);
+  }
+});
+
 async function nav(page, el) {
   /* ⭐ STRICT Role Check */
   const userRole = (window.currentUserRole || 'admin').toLowerCase();
@@ -65,6 +103,8 @@ async function nav(page, el) {
     }
     return;
   }
+
+  closeMobileNav(false);
 
   document.querySelectorAll('.ni').forEach(n => n.classList.remove('act'));
   if (el) el.classList.add('act');
