@@ -700,10 +700,8 @@ async function downloadPDF() {
       const x = (pageWidth - width) / 2;
       const y = pageHeight - height - 7;
 
-      for (let page = 1; page <= pdf.getNumberOfPages(); page++) {
-        pdf.setPage(page);
-        pdf.addImage(footerData, 'PNG', x, y, width, height);
-      }
+      pdf.setPage(pdf.getNumberOfPages());
+      pdf.addImage(footerData, 'PNG', x, y, width, height);
     }
 
     await worker.save();
