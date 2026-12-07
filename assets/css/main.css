@@ -376,6 +376,7 @@ body.dark .profile-box { background: var(--bg-2); }
 .search-global { position: relative; width: 280px; }
 .global-search-mobile { display: none; }
 .icon-btn.mobile-menu-toggle { display: none; }
+.mobile-nav-backdrop { display: none; }
 
 .search-global::before {
   content: '🔍';
