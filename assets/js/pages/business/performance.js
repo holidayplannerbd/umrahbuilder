@@ -1,22 +1,41 @@
 /* ============================================================
    UMRAH BUILDER — PAGES / BUSINESS / PERFORMANCE
-   Top performer ranking is based on CRM activity and lead outcomes.
+   Current-month leaderboard based on CRM activity, lead outcomes, and booked sales.
    ============================================================ */
 
 const PERF_WEIGHTS = {
   uniqueLeadsWorked: 20,
-  activityPoints: 25,
+  interactionPoints: 20,
   qualifiedLeads: 15,
   quotations: 15,
   wonLeads: 20,
-  reportedLeads: 5
+  bookedSalesValue: 10
 };
+const PERFORMANCE_CONFIRMED_PACKAGE_STATUSES = new Set([
+  'confirmed', 'paid', 'visa processing', 'ticketed', 'completed', 'travelled'
+]);
 let performanceTasks = [];
 
 async function loadPerformanceTasks() {
   const { collection, getDocs } = window.firebaseFns;
   const snapshot = await getDocs(collection(window.firebaseDB, 'tasks'));
   performanceTasks = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
+}
+
+async function refreshPerformanceSources() {
+  if (typeof refreshUserProfiles === 'function') await refreshUserProfiles();
+
+  const stores = [STORES.packages, STORES.followups, STORES.dailyLeadEntries];
+  stores.forEach(storeName => collectionCache.delete(storeName));
+
+  const [packages, followups, dailyLeadEntries] = await Promise.all(
+    stores.map(storeName => dbGetAll(storeName))
+  );
+  await loadPerformanceTasks();
+
+  STORE.packages = packages;
+  STORE.followups = followups;
+  STORE.dailyLeadEntries = dailyLeadEntries;
 }
 
 /* ==================== GET NAME BY UID ==================== */
@@ -84,10 +103,75 @@ function resolvePerformanceActor(record, statsMap) {
     || resolvePerformanceUserId(String(record.byName || ''), statsMap);
 }
 
+function isPerformanceDateInMonth(value, monthKey) {
+  if (value == null || value === '') return false;
+  if (typeof value?.toDate === 'function') value = value.toDate();
+  if (value && typeof value === 'object' && Number.isFinite(Number(value.seconds))) {
+    value = Number(value.seconds) * 1000;
+  }
+  if (typeof value === 'string') {
+    const datePrefix = value.match(/^(\d{4}-\d{2})/);
+    if (datePrefix) return datePrefix[1] === monthKey;
+  }
+
+  const numericValue = Number(value);
+  const date = Number.isFinite(numericValue)
+    ? new Date(numericValue > 0 && numericValue < 100000000000 ? numericValue * 1000 : numericValue)
+    : new Date(value);
+  return Number.isFinite(date.getTime()) &&
+    `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}` === monthKey;
+}
+
+function normalizePerformanceStage(stage) {
+  const normalized = String(stage || '').trim().toLowerCase();
+  return normalized === 'interested' ? 'qualified' : normalized;
+}
+
+function performanceStageSetName(stage) {
+  return ({
+    qualified: 'qualifiedLeadIds',
+    quoted: 'quotedLeadIds',
+    won: 'wonLeadIds',
+    lost: 'lostLeadIds'
+  })[normalizePerformanceStage(stage)] || '';
+}
+
+function getPerformancePackageOwnerId(pkg) {
+  return String(pkg?.salesOwnerId || pkg?.userId || '');
+}
+
+function getPerformancePackageBookedAt(pkg, monthKey) {
+  const currentStatus = String(pkg?.status || '').trim().toLowerCase();
+  if (!PERFORMANCE_CONFIRMED_PACKAGE_STATUSES.has(currentStatus)) return null;
+
+  const statusHistory = Array.isArray(pkg?.statusHistory) ? pkg.statusHistory : [];
+  for (const event of statusHistory) {
+    const from = String(event?.from || '').trim().toLowerCase();
+    const to = String(event?.to || '').trim().toLowerCase();
+    const eventDate = event?.changedAt || event?.createdAt || event?.date;
+    if (!PERFORMANCE_CONFIRMED_PACKAGE_STATUSES.has(from) &&
+        PERFORMANCE_CONFIRMED_PACKAGE_STATUSES.has(to) &&
+        isPerformanceDateInMonth(eventDate, monthKey)) return eventDate;
+  }
+
+  for (const event of pkg?.activityLog || []) {
+    const match = String(event?.message || '').match(/^Status changed from (.+) to (.+)$/i);
+    if (!match) continue;
+    const from = match[1].trim().toLowerCase();
+    const to = match[2].trim().toLowerCase();
+    if (!PERFORMANCE_CONFIRMED_PACKAGE_STATUSES.has(from) &&
+        PERFORMANCE_CONFIRMED_PACKAGE_STATUSES.has(to) &&
+        isPerformanceDateInMonth(event.createdAt || event.date, monthKey)) return event.createdAt || event.date;
+  }
+
+  return isPerformanceDateInMonth(pkg?.createdAt, monthKey) ? pkg.createdAt : null;
+}
+
 /* ==================== BUILD REAL STATS ==================== */
 function buildPerformanceStats(tasks = performanceTasks) {
   const statsMap = {};
   const profiles = window.__userProfiles || {};
+  const monthKey = today().slice(0, 7);
 
   const ensureStats = (uid, role) => {
     if (!uid) return null;
@@ -101,8 +185,7 @@ function buildPerformanceStats(tasks = performanceTasks) {
         callsAttempted: 0, callsConnected: 0, whatsappConversations: 0, whatsappInitiated: 0,
         overdue: 0,
         dailyLeads: 0, dailySales: 0,
-        tasksCompleted: 0, trackedTaskSeconds: 0, trackedTasks: 0,
-        averageTaskSeconds: 0
+        tasksCompleted: 0, trackedTaskSeconds: 0
       };
     }
     return statsMap[uid];
@@ -116,34 +199,34 @@ function buildPerformanceStats(tasks = performanceTasks) {
   }
 
   STORE.packages.forEach(p => {
-    const uid = p.userId;
+    const uid = getPerformancePackageOwnerId(p);
     if (!uid) return;
 
     const s = ensureStats(uid);
-    s.packages++;
-    if (['Confirmed', 'Paid', 'Completed', 'Travelled'].includes(p.status)) {
+    if (isPerformanceDateInMonth(p.createdAt, monthKey)) {
+      s.packages++;
+      const customerId = p.customerId == null ? '' : String(p.customerId).trim();
+      const customerName = String(p.customerName || '').trim().toLowerCase();
+      const customerKey = customerId ? `id:${customerId}` : customerName ? `name:${customerName}` : '';
+      if (customerKey) s.customers.add(customerKey);
+    }
+
+    const bookedAt = getPerformancePackageBookedAt(p, monthKey);
+    if (bookedAt) {
       s.confirmed++;
       const revenue = Number(p.grandTotal || 0);
       if (Number.isFinite(revenue)) s.revenue += Math.max(0, revenue);
     }
-    if (p.customerName) s.customers.add(p.customerName);
   });
 
-  const stagePoints = { qualified: 2, interested: 2, quoted: 2, won: 4, lost: 0.5 };
-  const normalizedStage = stage => stage === 'interested' ? 'qualified' : stage;
   const addLeadStage = (uid, leadId, stage) => {
     const s = ensureStats(uid);
     if (!s) return;
-    const normalized = normalizedStage(stage);
-    const stageSet = normalized === 'qualified' ? s.qualifiedLeadIds
-      : normalized === 'quoted' ? s.quotedLeadIds
-      : normalized === 'won' ? s.wonLeadIds
-      : normalized === 'lost' ? s.lostLeadIds
-      : null;
-    if (!stageSet || stageSet.has(leadId)) return;
-    stageSet.add(leadId);
-    s.activityPoints += stagePoints[normalized] || 0;
+    const stageSetName = performanceStageSetName(stage);
+    if (stageSetName) s[stageSetName].add(leadId);
   };
+  const historicalStageKeys = new Set();
+  const interactionWeights = { call: 1.5, whatsapp: 1.5, meeting: 1.5, email: 1 };
 
   (STORE.followups || []).forEach(f => {
     const leadId = String(f.id);
@@ -152,59 +235,65 @@ function buildPerformanceStats(tasks = performanceTasks) {
       const ownerStats = ensureStats(ownerId);
       ownerStats.assignedLeads++;
       const deadline = f.nextDate || f.date;
-      const status = normalizedStage(f.status || 'new');
+      const status = normalizePerformanceStage(f.status || 'new');
       if (!f.completed && !['won', 'lost', 'hold'].includes(status) &&
-          deadline && deadline < new Date().toISOString().slice(0, 10)) ownerStats.overdue++;
+          deadline && deadline < today()) ownerStats.overdue++;
     }
 
     (f.activities || []).forEach(activity => {
       const actorId = resolvePerformanceActor(activity, statsMap);
-      if (!actorId) return;
+      const systemInitiated = activity.verification === 'system_initiated' || activity.verification === 'system_verified';
+      const type = String(activity.type || 'other').toLowerCase();
+      const eventDate = activity.date || activity.createdAt;
+      const inMonth = isPerformanceDateInMonth(eventDate, monthKey);
+      const stage = normalizePerformanceStage(activity.outcome);
+      if (stage) {
+        historicalStageKeys.add(`${leadId}:${stage}`);
+        if (inMonth && actorId && !systemInitiated) addLeadStage(actorId, leadId, stage);
+      }
+      if (!inMonth || !actorId) return;
+
       const s = ensureStats(actorId);
+      if (systemInitiated) {
+        s.systemInitiatedActivities++;
+        if (type === 'whatsapp') s.whatsappInitiated++;
+        return;
+      }
+
+      s.manualActivities++;
+      const points = interactionWeights[type];
+      if (!points) return;
       s.workedLeadIds.add(leadId);
       s.activityCount++;
-      const systemInitiated = activity.verification === 'system_initiated' || activity.verification === 'system_verified';
-      if (systemInitiated) s.systemInitiatedActivities++;
-      else s.manualActivities++;
-
-      const type = String(activity.type || 'other').toLowerCase();
-      const activityWeights = { call: 1.5, whatsapp: 1.5, meeting: 1.5, email: 1, note: 0.5, other: 0.5 };
-      s.activityPoints += systemInitiated ? 0.25 : (activityWeights[type] || 0.5);
+      s.activityPoints += points;
       if (type === 'call') {
         s.callsAttempted++;
-        if (!systemInitiated && (activity.callOutcome === 'connected' || activity.connected === true)) s.callsConnected++;
+        if (activity.callOutcome === 'connected' || activity.connected === true) s.callsConnected++;
       }
-      if (type === 'whatsapp') {
-        if (systemInitiated) s.whatsappInitiated++;
-        else s.whatsappConversations++;
-      }
-      if (activity.outcome) addLeadStage(actorId, leadId, activity.outcome);
+      if (type === 'whatsapp') s.whatsappConversations++;
     });
 
     (f.auditTrail || []).forEach(event => {
       if (event.type !== 'status' || !event.to) return;
+      const stage = normalizePerformanceStage(event.to);
+      historicalStageKeys.add(`${leadId}:${stage}`);
+      if (!isPerformanceDateInMonth(event.createdAt || event.date, monthKey)) return;
       const actorId = resolvePerformanceActor(event, statsMap);
       if (!actorId) return;
-      const s = ensureStats(actorId);
-      s.workedLeadIds.add(leadId);
-      s.activityPoints += 1;
-      addLeadStage(actorId, leadId, event.to);
+      addLeadStage(actorId, leadId, stage);
     });
 
-    if (ownerId) {
-      const status = normalizedStage(f.status || 'new');
-      const stageSetName = status === 'qualified' ? 'qualifiedLeadIds'
-        : status === 'quoted' ? 'quotedLeadIds'
-        : status === 'won' ? 'wonLeadIds'
-        : status === 'lost' ? 'lostLeadIds'
-        : '';
-      const alreadyAttributed = stageSetName && Object.values(statsMap).some(s => s[stageSetName].has(leadId));
-      if (stageSetName && !alreadyAttributed) addLeadStage(ownerId, leadId, status);
+    const currentStage = normalizePerformanceStage(f.status || 'new');
+    const currentStageSetName = performanceStageSetName(currentStage);
+    if (ownerId && currentStageSetName &&
+        !historicalStageKeys.has(`${leadId}:${currentStage}`) &&
+        isPerformanceDateInMonth(f.createdAt, monthKey)) {
+      addLeadStage(ownerId, leadId, currentStage);
     }
   });
 
   (STORE.dailyLeadEntries || []).forEach(entry => {
-    if (!entry.employeeId) return;
+    if (!entry.employeeId || !isPerformanceDateInMonth(entry.date || entry.createdAt, monthKey)) return;
     const s = ensureStats(resolvePerformanceUserId(String(entry.employeeId), statsMap));
     if (!s) return;
     s.dailyLeads += Number(entry.messenger || 0) + Number(entry.whatsapp || 0);
@@ -213,6 +302,7 @@ function buildPerformanceStats(tasks = performanceTasks) {
 
   tasks.forEach(task => {
     if (!(task.done === true || String(task.status || '').toLowerCase() === 'done')) return;
+    if (!isPerformanceDateInMonth(task.completedAt || task.doneAt, monthKey)) return;
 
     let uid = Object.prototype.hasOwnProperty.call(task, 'completedBy')
       ? task.completedBy
@@ -229,7 +319,6 @@ function buildPerformanceStats(tasks = performanceTasks) {
     const seconds = Number(task.totalTime || 0);
     if (Number.isFinite(seconds) && seconds > 0) {
       s.trackedTaskSeconds += seconds;
-      s.trackedTasks++;
     }
   });
 
@@ -264,18 +353,17 @@ function buildPerformanceStats(tasks = performanceTasks) {
       dailyLeads: s.dailyLeads,
       dailySales: s.dailySales,
       tasksCompleted: s.tasksCompleted,
-      trackedTasks: s.trackedTasks,
-      averageTaskSeconds: s.trackedTasks ? s.trackedTaskSeconds / s.trackedTasks : 0
+      totalTaskSeconds: s.trackedTaskSeconds
     });
   }
 
   const scoreMetrics = {
     uniqueLeadsWorked: s => s.leadsHandled,
-    activityPoints: s => s.activityPoints,
+    interactionPoints: s => s.activityPoints,
     qualifiedLeads: s => s.qualified,
     quotations: s => s.quoted,
     wonLeads: s => s.won,
-    reportedLeads: s => s.dailyLeads
+    bookedSalesValue: s => s.revenue
   };
   const maxValues = Object.fromEntries(Object.entries(scoreMetrics).map(([key, getValue]) => [
     key,
@@ -298,14 +386,22 @@ function buildPerformanceStats(tasks = performanceTasks) {
 }
 
 /* ==================== RENDER PERFORMANCE ==================== */
-async function renderPerformance() {
-  if (typeof refreshUserProfiles === 'function') await refreshUserProfiles();
-
+async function renderPerformance(showSuccessToast = false) {
+  const refreshButton = document.getElementById('performanceRefreshButton');
+  if (refreshButton) {
+    refreshButton.disabled = true;
+    refreshButton.textContent = 'Refreshing...';
+  }
   try {
-    await loadPerformanceTasks();
+    await refreshPerformanceSources();
   } catch (e) {
-    toast('Could not load task performance data: ' + e.message, 'error');
-    performanceTasks = [];
+    toast('Could not refresh performance data: ' + e.message, 'error');
+    return false;
+  } finally {
+    if (refreshButton) {
+      refreshButton.disabled = false;
+      refreshButton.textContent = '↻ Refresh';
+    }
   }
 
   const stats = buildPerformanceStats();
@@ -327,19 +423,19 @@ async function renderPerformance() {
               <div class="top-performer-label">🏆 Top Performer</div>
               <div class="top-performer-name">${esc(top.name)}</div>
               <div class="top-performer-stats">
-                <span>📦 <b>${top.packages}</b> packages</span>
-                <span>🛒 <b>${top.confirmed}</b> sold · ${fmt(top.revenue)}</span>
-                <span>🎯 <b>${top.leadsHandled}</b> unique leads worked · 📝 <b>${top.activityCount}</b> activities</span>
+                <span>📦 <b>${top.packages}</b> packages created this month (Sales Owner)</span>
+                <span>🛒 <b>${top.confirmed}</b> booked · ${fmt(top.revenue)} booked sales value</span>
+                <span>🎯 <b>${top.leadsHandled}</b> leads worked · 📝 <b>${top.activityCount}</b> logged interactions</span>
                 <span>📞 <b>${top.callsAttempted}</b> calls (${top.callsConnected} connected) · 💬 <b>${top.whatsappConversations}</b> logged WhatsApp · <b>${top.whatsappInitiated}</b> initiated</span>
-                <span>🔥 <b>${top.qualified}</b> qualified · 📄 <b>${top.quoted}</b> quotations · 📅 <b>${top.dailyLeads}</b> reported leads</span>
+                <span>🔥 <b>${top.qualified}</b> qualified · 📄 <b>${top.quoted}</b> quotations · 📅 <b>${top.dailyLeads}</b> reported leads (info only)</span>
                 <span>🧾 <b>${top.manualActivities}</b> manual · ⚙️ <b>${top.systemInitiatedActivities}</b> system initiated</span>
               </div>
               <div class="top-performer-score">
-                ⭐ CRM work score: ${top.combinedScore.toFixed(1)} / 100
+                ⭐ Current-month team-relative score: ${top.combinedScore.toFixed(1)} / 100
               </div>
             </div>
             <div class="top-performer-bonus">
-              <div class="lbl">🎯 CRM Work Points</div>
+              <div class="lbl">🎯 Logged Interaction Points</div>
               <div class="val">${(top.activityPoints || 0).toFixed(1)}</div>
             </div>
           </div>
@@ -378,10 +474,10 @@ async function renderPerformance() {
             </div>
           </div></td>
           <td><span class="pill ${isMe ? 'confirmed' : 'quoted'}">${esc(d.role)}</span></td>
-          <td><b>${d.dailyLeads || 0}</b></td>
-          <td>${d.assignedLeads || 0}</td>
+          <td><b>${d.dailyLeads || 0}</b><small style="display:block;color:var(--text-3)">info only</small></td>
+          <td>${d.assignedLeads || 0}<small style="display:block;color:var(--text-3)">current</small></td>
           <td>${d.leadsHandled || 0}</td>
-          <td>${d.activityCount || 0}<small style="display:block;color:var(--text-3)">${(d.activityPoints || 0).toFixed(1)} work pts</small></td>
+          <td>${d.activityCount || 0}<small style="display:block;color:var(--text-3)">${(d.activityPoints || 0).toFixed(1)} interaction pts</small></td>
           <td>${d.callsAttempted || 0}<small style="display:block;color:var(--text-3)">${d.callsConnected || 0} connected</small></td>
           <td>${d.whatsappConversations || 0}<small style="display:block;color:var(--text-3)">${d.whatsappInitiated || 0} initiated</small></td>
           <td>${d.qualified || 0}</td>
@@ -392,7 +488,7 @@ async function renderPerformance() {
           <td>${d.confirmed}</td>
           <td style="color:var(--green);font-weight:800">${fmt(d.revenue)}</td>
           <td>${d.tasksCompleted}</td>
-          <td>${formatPerformanceDuration(d.averageTaskSeconds)}</td>
+          <td>${formatPerformanceDuration(d.totalTaskSeconds)}</td>
           <td>
             <div class="perf-bar"><div class="perf-bar-fill" style="width:${scorePct}%"></div></div>
             <div style="font-size:10px;color:var(--text-3);margin-top:2px">
@@ -426,7 +522,7 @@ async function renderPerformance() {
         end.setDate(end.getDate() + 1);
         
         const count = STORE.packages.filter(p => {
-          if (p.userId !== stat.uid) return false;
+          if (getPerformancePackageOwnerId(p) !== stat.uid) return false;
           const c = new Date(p.createdAt || 0);
           return c >= start && c < end;
         }).length;
@@ -509,7 +605,7 @@ async function renderPerformance() {
             border: { display: false },
             title: {
               display: true,
-              text: 'Total Packages Created',
+              text: 'Packages attributed by Sales Owner',
               font: { size: 10, weight: '600' },
               color: '#a1a1aa'
             }
@@ -518,35 +614,35 @@ async function renderPerformance() {
       }
     });
   }
+
+  if (showSuccessToast) toast('Performance updated with the latest data.');
+  return true;
 }
 /* ==================== MANAGE EMPLOYEES ==================== */
 async function openManageEmployees() {
-  if (typeof refreshUserProfiles === 'function') {
-    try { await refreshUserProfiles(); } catch (e) {}
-  }
   try {
-    await loadPerformanceTasks();
+    await refreshPerformanceSources();
   } catch (e) {
-    toast('Could not load task performance data: ' + e.message, 'error');
+    toast('Could not refresh performance data: ' + e.message, 'error');
     return;
   }
   const stats = buildPerformanceStats();
   const lines = stats.map((s, i) =>
-    `${i + 1}. ${s.name}\n   📦 ${s.packages} created · 🛒 ${s.confirmed} sold · ✅ ${s.tasksCompleted} tasks · ⏱ ${formatPerformanceDuration(s.averageTaskSeconds)} avg · ⭐ ${s.combinedScore.toFixed(1)}`
+    `${i + 1}. ${s.name}\n   📦 ${s.packages} created · 🛒 ${s.confirmed} booked · ${fmt(s.revenue)} sales value · ✅ ${s.tasksCompleted} tasks · ⏱ ${formatPerformanceDuration(s.totalTaskSeconds)} total · ⭐ ${s.combinedScore.toFixed(1)}`
   ).join('\n\n');
-  alert(`👥 Team Members (${stats.length}):\n\n${lines || 'No users yet'}\n\n📊 Ranking: 20% packages created, 20% sold packages, 20% sales revenue, 25% completed tasks, 15% task speed`);
+  alert(`👥 Team Members (${stats.length}):\n\n${lines || 'No users yet'}\n\n📊 Current calendar-month team-relative score: leads worked 20%, logged interactions 20%, qualified 15%, quoted 15%, won 20%, booked sales value 10%. Daily reported leads are informational only.`);
 }
 
 async function showTeamLeaderboard() {
   try {
-    await loadPerformanceTasks();
+    await refreshPerformanceSources();
   } catch (e) {
-    toast('Could not load task performance data: ' + e.message, 'error');
+    toast('Could not refresh performance data: ' + e.message, 'error');
     return;
   }
   const stats = buildPerformanceStats();
   const lines = stats.map((s, i) =>
-    `${i + 1}. ${s.name} — ${s.combinedScore.toFixed(1)} pts (${s.packages} created, ${s.confirmed} sold, ${s.tasksCompleted} tasks, ${formatPerformanceDuration(s.averageTaskSeconds)} avg)`
+    `${i + 1}. ${s.name} — ${s.combinedScore.toFixed(1)} pts (${s.packages} created, ${s.confirmed} booked, ${fmt(s.revenue)} booked value, ${s.tasksCompleted} tasks, ${formatPerformanceDuration(s.totalTaskSeconds)} total)`
   );
   alert('🏆 Team Leaderboard:\n\n' + (lines.join('\n') || 'No data yet'));
 }

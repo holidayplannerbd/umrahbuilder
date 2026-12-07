@@ -807,13 +807,16 @@ Cancellation within 24 hours: No refund</textarea></div>
         <div class="an-profile-header">
           <div class="an-profile-left">
             <div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#22c55e,#16a34a);display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;flex-shrink:0">📈</div>
-            <div><div class="an-profile-name">Employee Performance</div><div class="an-profile-role">Team productivity & ranking</div></div>
+            <div><div class="an-profile-name">Employee Performance</div><div class="an-profile-role">Team productivity & ranking · Current calendar month</div></div>
           </div>
-          <button class="btn btn-primary btn-sm" onclick="openManageEmployees()">👥 Manage Team</button>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+            <button class="btn btn-primary btn-sm" onclick="openManageEmployees()">👥 Manage Team</button>
+            <button class="btn btn-secondary btn-sm" id="performanceRefreshButton" onclick="renderPerformance(true)">↻ Refresh</button>
+          </div>
         </div>
         <div id="topPerformerCard"></div>
-        <div class="an-card"><div class="an-card-head"><h3>🏆 Team Leaderboard</h3><span class="an-badge" id="perfActiveCount">0 Team Members</span></div><div style="font-size:11px;color:var(--text-3);padding:0 16px 12px">CRM score: unique leads worked 20% · logged work 25% · qualified 15% · quotations 15% · won 20% · reported lead intake 5%. Accountant excluded.</div><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Employee</th><th>Role</th><th>Daily Leads</th><th>Assigned</th><th>Unique Leads Worked</th><th>Activities / Work Points</th><th>Calls / Connected</th><th>WhatsApp</th><th>Qualified</th><th>Quoted</th><th>Won / Lost</th><th>Overdue</th><th>Packages Created</th><th>Packages Sold</th><th>Sales Revenue</th><th>Tasks Done</th><th>Avg Task Time</th><th>Performance</th></tr></thead><tbody id="perfTableBody"></tbody></table></div></div>
-        <div class="an-card"><div class="an-card-head"><h3>📊 Package Creation Trend (Last 30 Days)</h3></div><div class="an-chart-wrap"><canvas id="perfChart"></canvas></div></div>
+        <div class="an-card"><div class="an-card-head"><h3>🏆 Team Leaderboard</h3><span class="an-badge" id="perfActiveCount">0 Team Members</span></div><div style="font-size:11px;color:var(--text-3);padding:0 16px 12px">Current calendar-month team-relative score: unique leads worked 20% · logged interactions 20% · qualified 15% · quoted 15% · won 20% · booked sales value 10%. Metrics are normalized against the team's current highest value. Package metrics use Sales Owner (legacy packages fall back to creator). Daily self-reported lead counts are informational only; assigned and overdue leads are current snapshots. Accountants excluded.</div><div class="table-wrap"><table><thead><tr><th>Rank</th><th>Employee</th><th>Role</th><th>Reported Leads (Info)</th><th>Assigned (Current)</th><th>Unique Leads Worked</th><th>Logged Interactions / Points</th><th>Calls / Connected</th><th>WhatsApp</th><th>Qualified</th><th>Quoted</th><th>Won / Lost</th><th>Overdue (Current)</th><th>Packages Created (Owner)</th><th>Booked Packages</th><th>Booked Sales Value</th><th>Tasks Done</th><th>Total Task Hours</th><th>Performance</th></tr></thead><tbody id="perfTableBody"></tbody></table></div></div>
+        <div class="an-card"><div class="an-card-head"><h3>📊 Packages Attributed by Sales Owner (Last 30 Days)</h3></div><div class="an-chart-wrap"><canvas id="perfChart"></canvas></div></div>
       </div>
     </div>
 
@@ -1398,6 +1401,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div class="grid-3">
             <div class="field"><label>Package Title</label><input id="vacationPackageName" type="text"></div>
             <div class="field"><label>Status</label><select id="vacationStatus"><option>Draft</option><option>Quoted</option><option>Confirmed</option><option>Paid</option><option>Cancelled</option></select></div>
+            <div class="field"><label>Sales Owner <span class="req">*</span></label><select id="vacationSalesOwner" required></select></div>
             <div class="field"><label>Quotation valid until</label><input id="vacationValidUntil" type="date"></div>
             <div class="field"><label>Customer <span class="req">*</span></label><input id="vacationCustomerName" list="vacationCustomerOptions" autocomplete="name"><datalist id="vacationCustomerOptions"></datalist></div>
             <div class="field"><label>Phone</label><input id="vacationCustomerPhone" type="tel" autocomplete="tel"></div>
@@ -1475,6 +1479,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div class="grid-2">
             <div class="field"><label>Package Category</label><select id="autoPackageType" onchange="updateAutoPackageType()"></select></div>
             <div class="field"><label>Package Nights</label><input type="text" id="autoPackageDuration" readonly value="0 nights"></div>
+            <div class="field"><label>Sales Owner <span class="req">*</span></label><select id="autoSalesOwner" required></select></div>
             <div class="field"><label>Check In <span class="req">*</span></label><input type="date" id="autoCheckIn" onchange="updateAutoPackageNights(true,true)"></div>
             <div class="field"><label>Check Out <span class="req">*</span></label><input type="date" id="autoCheckOut" onchange="updateAutoPackageNights(true,true)"></div>
             <div class="field auto-customer-field">
@@ -1644,6 +1649,7 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Quotation Ref</label><div style="display:flex;gap:6px"><input type="text" id="pkgRefNo" readonly style="flex:1"><button class="btn btn-secondary btn-sm" onclick="regenerateRefNo()">🔄</button></div></div>
             <div class="field"><label>Package Type</label><select id="pkgType"><option>Economy</option><option selected>Standard</option><option>Premium</option><option>VIP</option><option>Ramadan</option></select></div>
             <div class="field"><label>Status</label><select id="pkgStatus"><option>Draft</option><option>Quoted</option><option>Follow-up</option><option>Confirmed</option><option>Paid</option><option>Visa Processing</option><option>Ticketed</option><option>Completed</option><option>Cancelled</option><option>No Response</option></select></div>
+            <div class="field"><label>Sales Owner <span class="req">*</span></label><select id="pkgSalesOwner" required></select><div class="err-msg">Select a sales owner</div></div>
             <div class="field"><label>Check In</label><input type="date" id="pkgCheckIn" onchange="calcDuration()"></div>
             <div class="field"><label>Check Out</label><input type="date" id="pkgCheckOut" onchange="calcDuration()"></div>
             <div class="field"><label>Nights / Days</label><input type="text" id="pkgNights" value="0 Nights / 0 Days" readonly></div>

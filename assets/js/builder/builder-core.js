@@ -161,6 +161,7 @@ function restoreBuilderDraft() {
     clearBuilderDraft();
     return false;
   }
+  populateSalesOwnerSelect('pkgSalesOwner', draft.fields.pkgSalesOwner || '');
 
   makkahItems = draft.arrays.makkahItems || [];
   madinahItems = draft.arrays.madinahItems || [];
@@ -285,6 +286,7 @@ async function openBuilder() {
   setVal('childNoBed', 0);
   setVal('pkgStatus', 'Draft');
   setVal('pkgType', 'Standard');
+  populateSalesOwnerSelect('pkgSalesOwner');
   setVal('pkgCustomerNationality', 'Bangladeshi');
   setVal('markupType', 'percent');
   setVal('markupPercent', 10);
@@ -364,6 +366,7 @@ async function editPackage(id) {
   setVal('pkgRefNo', p.refNo || '');
   setVal('pkgType', p.type || 'Standard');
   setVal('pkgStatus', p.status || 'Draft');
+  populateSalesOwnerSelect('pkgSalesOwner', p.salesOwnerId || p.userId || '');
   setVal('pkgCheckIn', p.checkIn || p.start || '');
   setVal('pkgCheckOut', p.checkOut || p.end || '');
   setVal('pkgNights', (p.nights || 0) + ' Nights / ' + (p.days || 0) + ' Days');
@@ -518,15 +521,18 @@ async function savePackage() {
   const custPassportExpiry = strVal('pkgCustomerPassportExpiry');
   const custEmail = strVal('pkgCustomerEmail');
   const custNationality = strVal('pkgCustomerNationality', 'Bangladeshi');
+  const salesOwnerId = strVal('pkgSalesOwner');
 
   let hasError = false;
   if (!custName) { setError('pkgCustomerName', 'Customer name required'); hasError = true; }
+  if (!salesOwnerId) { setError('pkgSalesOwner', 'Select a sales owner'); hasError = true; }
 
   const ci = strVal('pkgCheckIn');
   const co = strVal('pkgCheckOut');
   if (ci && co && new Date(co) < new Date(ci)) { setError('pkgCheckOut', 'Invalid date'); hasError = true; }
   if (hasError) {
-    goToBuilderStep(4);
+    const firstInvalidStep = document.querySelector('#builderModal .field.has-error')?.closest('[data-builder-step]')?.getAttribute('data-builder-step');
+    goToBuilderStep(Number(firstInvalidStep) || 4);
     const firstInvalid = document.querySelector('#builderModal .field.has-error input, #builderModal .field.has-error select, #builderModal .field.has-error textarea');
     firstInvalid?.focus();
     firstInvalid?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -586,7 +592,7 @@ async function savePackage() {
     const packageStatus = strVal('pkgStatus', 'Draft');
     const followupDate = strVal('pkgFollowupDate') || (packageStatus === 'Follow-up' ? today() : '');
     const data = {
-      ...(previous || {}), id: editingPackageId || Date.now(), userId: previous?.userId || currentUid, refNo, name, type: strVal('pkgType', 'Standard'), status: packageStatus, checkIn: ci, checkOut: co, start: ci, end: co, nights, days, duration: nights + 'N / ' + days + 'D', validUntil: strVal('pkgValidUntil'), followupDate, reference: strVal('pkgReference'), paxAdult: t.paxAdult, paxChild: t.paxChild, paxInfant: t.paxInfant, roomSharing: strVal('roomSharing', 'double'), roomCount: intVal('roomCount', 1), childWithBed: intVal('childWithBed', 0), childNoBed: intVal('childNoBed', 0), customerId, customerName: custName, customerPhone: custPhone, customerPassport: custPassport, customerPassportExpiry: custPassportExpiry, customerEmail: custEmail, customerNationality: custNationality, specialRequest: strVal('pkgSpecialRequest'), cancellationPolicy: strVal('pkgCancellationPolicy'), notes: strVal('pkgNotes'),
+      ...(previous || {}), id: editingPackageId || Date.now(), userId: previous?.userId || currentUid, salesOwnerId, statusHistory: buildPackageStatusHistory(previous, packageStatus), refNo, name, type: strVal('pkgType', 'Standard'), status: packageStatus, checkIn: ci, checkOut: co, start: ci, end: co, nights, days, duration: nights + 'N / ' + days + 'D', validUntil: strVal('pkgValidUntil'), followupDate, reference: strVal('pkgReference'), paxAdult: t.paxAdult, paxChild: t.paxChild, paxInfant: t.paxInfant, roomSharing: strVal('roomSharing', 'double'), roomCount: intVal('roomCount', 1), childWithBed: intVal('childWithBed', 0), childNoBed: intVal('childNoBed', 0), customerId, customerName: custName, customerPhone: custPhone, customerPassport: custPassport, customerPassportExpiry: custPassportExpiry, customerEmail: custEmail, customerNationality: custNationality, specialRequest: strVal('pkgSpecialRequest'), cancellationPolicy: strVal('pkgCancellationPolicy'), notes: strVal('pkgNotes'),
       itinerary: cappedItin, itineraryRouteOrder, hotelStayOrder: [...hotelStayOrder], inclusions: JSON.parse(JSON.stringify(dedupeTextItems(inclusionsItems))), exclusions: JSON.parse(JSON.stringify(dedupeTextItems(exclusionsItems))), importantNotes: JSON.parse(JSON.stringify(dedupeTextItems(importantNotesItems))), paymentTerms: JSON.parse(JSON.stringify(dedupeTextItems(paymentTermsItems))), cancellationPolicyItems: JSON.parse(JSON.stringify(dedupeTextItems(cancellationPolicyItems))),
       ziyarahTransport: JSON.parse(JSON.stringify(ziyarahTransportItems)), makkahHotels: JSON.parse(JSON.stringify(makkahItems)), madinahHotels: JSON.parse(JSON.stringify(madinahItems)), flights: JSON.parse(JSON.stringify(flightItems)), transports: JSON.parse(JSON.stringify(transportItems)), visas: JSON.parse(JSON.stringify(visaItems)), services: JSON.parse(JSON.stringify(serviceItems)),
       hotelCost: t.hotelCost, flightCost: t.flightCost, transportCost: t.transportCost, visaCost: t.visaCost, serviceCost: t.serviceCost, ziyarahTransportCost: t.ziyarahTransportCost, subTotal: t.subTotal,

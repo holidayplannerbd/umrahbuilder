@@ -574,6 +574,7 @@ async function openVacationPackageModal(packageData = null) {
   vacationInstallmentCounter = 0;
   $('vacationPackageEditId').value = pkg?.id || '';
   $('vacationPackageHeading').textContent = pkg ? '✏️ Edit Vacation Package' : '🏖️ Create Vacation Package';
+  populateSalesOwnerSelect('vacationSalesOwner', pkg?.salesOwnerId || pkg?.userId || '');
   $('vacationPackageName').value = pkg?.name || '';
   $('vacationCustomerName').value = pkg?.customerName || '';
   $('vacationCustomerPhone').value = pkg?.customerPhone || '';
@@ -680,6 +681,7 @@ async function saveVacationPackage(collectAfterSave = false) {
   const errorEl = $('vacationPackageError');
   const errors = [];
 
+  if (!strVal('vacationSalesOwner')) errors.push('Select a sales owner.');
   if (!vacationCityStops.length) errors.push('Add at least one city stop.');
   vacationCityStops.forEach((stop, index) => {
     const hotel = getVacationHotel(stop.hotelId);
@@ -842,10 +844,13 @@ async function saveVacationPackage(collectAfterSave = false) {
     const firstRoomType = vacationCityStops[0]?.roomType || 'double';
     const totalRooms = vacationCityStops.reduce((sum, stop) => sum + stop.roomCount, 0);
     const status = strVal('vacationStatus', 'Draft');
+    const salesOwnerId = strVal('vacationSalesOwner');
     const packageData = {
       ...(previous || {}),
       id: previous?.id || Date.now(),
       userId: previous?.userId || currentUid,
+      salesOwnerId,
+      statusHistory: buildPackageStatusHistory(previous, status),
       packageKind: 'vacation',
       destinationCountry,
       destinationCity,

@@ -132,6 +132,80 @@ function setVal(id, value) {
   if (el) el.value = value ?? '';
 }
 
+function populateSalesOwnerSelect(selectId, selectedId = '') {
+  const select = $(selectId);
+  if (!select) return;
+
+  const users = new Map();
+  const addUser = user => {
+    const uid = String(user?.uid || user?.id || '').trim();
+    const role = String(user?.role || '').trim().toLowerCase();
+    if (!uid || role === 'accountant' || users.has(uid)) return;
+    users.set(uid, {
+      uid,
+      name: String(user?.name || user?.displayName || user?.email || 'Team member').trim(),
+      role
+    });
+  };
+
+  Object.values(window.__userProfiles || {}).forEach(addUser);
+  if (typeof TEAM_MEMBERS !== 'undefined') TEAM_MEMBERS.forEach(addUser);
+
+  const currentUser = window.firebaseAuth?.currentUser;
+  if (currentUser?.uid) {
+    addUser({
+      uid: currentUser.uid,
+      name: currentUser.displayName || currentUser.email?.split('@')[0] || 'You',
+      role: window.__userProfiles?.[currentUser.uid]?.role
+    });
+  }
+
+  const selected = String(selectedId || currentUser?.uid || '').trim();
+  if (selected && !users.has(selected)) {
+    const profile = window.__userProfiles?.[selected];
+    addUser({
+      uid: selected,
+      name: String(profile?.name || profile?.email || window.__uidNameMap?.[selected] || 'Existing team member').trim(),
+      role: String(profile?.role || '').trim().toLowerCase()
+    });
+  }
+
+  select.replaceChildren();
+  const placeholder = document.createElement('option');
+  placeholder.value = '';
+  placeholder.textContent = 'Select sales owner';
+  select.appendChild(placeholder);
+
+  [...users.values()]
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .forEach(user => {
+      const option = document.createElement('option');
+      option.value = user.uid;
+      option.textContent = user.role ? `${user.name} (${user.role})` : user.name;
+      select.appendChild(option);
+    });
+
+  select.value = selected;
+}
+
+function buildPackageStatusHistory(previous, status) {
+  const history = Array.isArray(previous?.statusHistory)
+    ? previous.statusHistory.slice()
+    : [];
+  const actorId = window.firebaseAuth?.currentUser?.uid || '';
+
+  if (!previous || String(previous.status || 'Draft') !== String(status || 'Draft')) {
+    history.push({
+      from: previous ? String(previous.status || 'Draft') : '',
+      to: String(status || 'Draft'),
+      changedAt: Date.now(),
+      changedBy: actorId
+    });
+  }
+
+  return history.slice(-100);
+}
+
 /* ==================== TOAST ==================== */
 function toast(msg, type = 'success') {
   const t = document.createElement('div');

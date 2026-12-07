@@ -355,6 +355,7 @@ function openAutoPackageModal() {
   setVal('autoPaxInfant', 0);
   setVal('autoCustomerName', '');
   setVal('autoCustomerId', '');
+  populateSalesOwnerSelect('autoSalesOwner');
   $('autoCustomerHint').textContent = 'Type a new name or choose an existing customer.';
   $('autoCustomerHint').classList.remove('is-selected');
   setVal('autoMakkahHotel', '');
@@ -536,6 +537,9 @@ function getAutoPackageStepError(step) {
   }
   if (step === 1 && !$('autoCustomerName').value.trim()) {
     return 'Package save করতে Customer Name দিন।';
+  }
+  if (step === 1 && !strVal('autoSalesOwner')) {
+    return 'Select a sales owner before continuing.';
   }
 
   if (step === 2) {
@@ -1365,11 +1369,13 @@ function generateAutoPackage() {
     try {
       await openBuilder();
       const packageType = $('autoPackageType').value || 'Standard';
+      const salesOwnerId = strVal('autoSalesOwner');
       const presetKey = $('autoPresetKey').value;
       const defaultSharing = makkahHotelId ? getAutoRoomSharing('makkah')
         : madinahHotelId ? getAutoRoomSharing('madinah')
           : $('autoRoomSharing').value || 'double';
       setVal('pkgType', packageType);
+      setVal('pkgSalesOwner', salesOwnerId);
       setVal('pkgTemplateKey', presetKey);
       setVal('roomSharing', defaultSharing);
       builderDefaultRoomSharing = defaultSharing;

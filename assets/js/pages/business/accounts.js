@@ -1728,11 +1728,15 @@ function buildPackageInvoiceRows(customer, packages) {
     { label: 'Other Services', amount: 'serviceCost', items: pkg => pkg.services || [] },
     { label: 'Ziyarah', amount: 'ziyarahTransportCost', items: pkg => pkg.ziyarahTransport || [] }
   ];
+  const toAmount = value => {
+    const amount = Number(value || 0);
+    return Number.isFinite(amount) ? amount : 0;
+  };
 
   packages.forEach(pkg => {
     let componentTotal = 0;
     categories.forEach(category => {
-      const amount = Number(pkg[category.amount] || 0);
+      const amount = toAmount(pkg[category.amount]);
       const items = category.items(pkg);
       componentTotal += amount;
       if (amount || items.length) {
@@ -1747,13 +1751,22 @@ function buildPackageInvoiceRows(customer, packages) {
       }
     });
 
-    const adjustment = Number(pkg.grandTotal || 0) - componentTotal;
+    const storedTotal = pkg.grandTotal;
+    const storedSubtotal = pkg.subTotal !== undefined && pkg.subTotal !== null && String(pkg.subTotal).trim() !== ''
+      ? Number(pkg.subTotal)
+      : componentTotal;
+    const subtotal = Number.isFinite(storedSubtotal) ? storedSubtotal : componentTotal;
+    const packageTotal = storedTotal !== undefined && storedTotal !== null && String(storedTotal).trim() !== '' && Number.isFinite(Number(storedTotal))
+      ? Number(storedTotal)
+      : Math.max(0, subtotal + toAmount(pkg.vatAmount) + toAmount(pkg.serviceFeeAmount) +
+        toAmount(pkg.markupAmount) - toAmount(pkg.discountAmount));
+    const adjustment = packageTotal - componentTotal;
     if (Math.abs(adjustment) > 0.01) {
       const adjustmentDetails = [
-        Number(pkg.vatAmount || 0) ? `VAT ${fmt(pkg.vatAmount)}` : '',
-        Number(pkg.serviceFeeAmount || 0) ? `Service fee ${fmt(pkg.serviceFeeAmount)}` : '',
-        Number(pkg.markupAmount || 0) ? `Markup ${fmt(pkg.markupAmount)}` : '',
-        Number(pkg.discountAmount || 0) ? `Discount -${fmt(pkg.discountAmount)}` : ''
+        toAmount(pkg.vatAmount) ? `VAT ${fmt(pkg.vatAmount)}` : '',
+        toAmount(pkg.serviceFeeAmount) ? `Service fee ${fmt(pkg.serviceFeeAmount)}` : '',
+        toAmount(pkg.markupAmount) ? 'Package price adjustment' : '',
+        toAmount(pkg.discountAmount) ? `Discount -${fmt(pkg.discountAmount)}` : ''
       ].filter(Boolean).join(', ');
       addRow({
         type: 'package',
@@ -1765,7 +1778,7 @@ function buildPackageInvoiceRows(customer, packages) {
       });
     }
 
-    if (!categories.some(category => Number(pkg[category.amount] || 0) || category.items(pkg).length) &&
+    if (!categories.some(category => toAmount(pkg[category.amount]) || category.items(pkg).length) &&
         Math.abs(adjustment) <= 0.01) {
       addRow({
         type: 'package',
@@ -1773,11 +1786,21 @@ function buildPackageInvoiceRows(customer, packages) {
         ref: pkg.name || 'Package',
         detail: pkg.refNo || 'Package services',
         date: pkg.checkIn || pkg.start || '',
-        amount: Number(pkg.grandTotal || 0)
+        amount: packageTotal
       });
     }
   });
   return rows;
+}
+
+function hideInternalInvoicePricing(detail) {
+  const text = String(detail || '');
+  const visibleDetail = text
+    .replace(/(?:^|,\s*)(?:markup|(?:(?:actual|gross)\s+)?profit)(?:\s+margin)?\s*:?\s*(?:৳\s*)?(?:[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*%?)?/gi, '')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/^\s*,\s*|\s*,\s*$/g, '')
+    .trim();
+  return visibleDetail || (/\b(?:markup|profit)\b/i.test(text) ? 'Package price adjustment' : text);
 }
 
 function updateInvoiceSummary() {
@@ -2306,7 +2329,10 @@ function buildInvoiceHtml(data, options = {}) {
                   if (rowIndex > 0) return '';
                   return `<td rowspan="${mergedNameRowspan}" style="${cell} text-align:center; vertical-align:middle; font-weight:bold;">${esc(r[f.key] || '')}</td>`;
                 }
-                return `<td style="${cell}">${esc(r[f.key] || '')}</td>`;
+                const value = f.key === 'detail'
+                  ? hideInternalInvoicePricing(r[f.key])
+                  : r[f.key];
+                return `<td style="${cell}">${esc(value || '')}</td>`;
               }).join('')}
               <td style="${cell} text-align:right;">${nfmt(r.amount)}</td>
             </tr>

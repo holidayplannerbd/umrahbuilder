@@ -30,6 +30,21 @@ function isMyPackage(pkg) {
   return cu && pkg.userId === cu.uid;
 }
 
+function getPackageSalesOwnerId(pkg) {
+  return String(pkg?.salesOwnerId || pkg?.userId || '');
+}
+
+function getPackageSalesOwnerName(pkg) {
+  const uid = getPackageSalesOwnerId(pkg);
+  if (!uid) return '';
+  const profiles = window.__userProfiles || {};
+  if (profiles[uid]?.name) return profiles[uid].name;
+  if (window.__uidNameMap?.[uid]) return window.__uidNameMap[uid];
+  const member = typeof TEAM_MEMBERS !== 'undefined' && TEAM_MEMBERS.find(item => String(item.id) === uid);
+  if (member?.name) return member.name;
+  return uid === window.firebaseAuth?.currentUser?.uid ? 'You' : 'Team member';
+}
+
 function appendPackageActivity(pkg, type, message) {
   const user = window.firebaseAuth?.currentUser;
   const actorName = window.__cachedSettings?.userName
@@ -443,15 +458,15 @@ function renderPackages() {
 
   el.innerHTML = `<div class="pkg-list">` + list.map(p => {
     const cls = (p.status || 'draft').toLowerCase().replace(/\s+/g, '-');
-    const ownerName = getPackageOwnerName(p);
-    const isMe = isMyPackage(p);
+    const ownerName = getPackageSalesOwnerName(p);
+    const isMe = getPackageSalesOwnerId(p) === window.firebaseAuth?.currentUser?.uid;
 
     return `<div class="pkg-row" onclick="viewPackage(${p.id})">
       <span class="pkg-row-dot ${cls}"></span>
       <div class="pkg-row-info">
         <h4>${esc(p.name) || 'Untitled'}${p.refNo ? `<span class="ref-no">${esc(p.refNo)}</span>` : ''}</h4>
         <div class="meta">
-          ${ownerName ? `<span style="color:${isMe ? 'var(--primary)' : 'var(--blue)'};font-weight:700">👤 ${esc(ownerName)}${isMe ? ' (You)' : ''}</span>` : ''}
+          ${ownerName ? `<span style="color:${isMe ? 'var(--primary)' : 'var(--blue)'};font-weight:700">🎯 Sales: ${esc(ownerName)}${isMe ? ' (You)' : ''}</span>` : ''}
           <span>${p.packageKind === 'vacation' ? '🏖️ Vacation' : '🕋 Umrah'}${p.type ? ` · ${esc(p.type)}` : ''}</span>
           <span>📅 ${p.checkIn || p.start || '—'} → ${p.checkOut || p.end || '—'}</span>
           <span>${p.nights || 0}N / ${p.days || 0}D</span>
@@ -508,6 +523,7 @@ function duplicatePackage(id) {
   copy.id = Date.now();
   copy.name = (p.name || 'Package') + ' (Copy)';
   copy.status = 'Draft';
+  copy.salesOwnerId = window.firebaseAuth?.currentUser?.uid || p.salesOwnerId || p.userId || '';
   copy.customerId = null;
   copy.customerName = '';
   copy.customerPhone = '';
@@ -515,6 +531,7 @@ function duplicatePackage(id) {
   copy.customerEmail = '';
   copy.createdAt = Date.now();
   copy.updatedAt = Date.now();
+  copy.statusHistory = [{ from: '', to: 'Draft', changedAt: copy.createdAt, changedBy: window.firebaseAuth?.currentUser?.uid || '' }];
 
   const cu = window.firebaseAuth?.currentUser;
   if (cu) copy.userId = cu.uid;
@@ -563,6 +580,7 @@ async function viewPackage(id) {
   const visaPaxTotal = Number(p.paxAdult || 0) + Number(p.paxChild || 0) + Number(p.paxInfant || 0);
   const cls = (p.status || 'draft').toLowerCase().replace(/\s+/g, '-');
   const ownerName = getPackageOwnerName(p);
+  const salesOwnerName = getPackageSalesOwnerName(p);
 
   const sec = (title, items, renderer, id = '', collapsible = false) => {
     const idAttr = id ? ` id="${id}"` : '';
@@ -983,6 +1001,7 @@ async function viewPackage(id) {
             ${p.packageKind === 'vacation' ? `<span style="font-size:12px;color:var(--text-2)">📍 ${esc(p.destinationCity || '')}, ${esc(p.destinationCountry || '')}</span>` : ''}
           </div>
           ${ownerName ? `<div style="font-size:12.5px;color:var(--primary);font-weight:700;margin-top:10px">👤 Created by: ${esc(ownerName)}</div>` : ''}
+          ${salesOwnerName ? `<div style="font-size:12.5px;color:var(--blue);font-weight:700;margin-top:6px">🎯 Sales owner: ${esc(salesOwnerName)}</div>` : ''}
           <div style="font-size:12.5px;color:var(--text-2);margin-top:6px">👤 Customer: <b>${esc(p.customerName)}</b>${p.customerPhone ? ' · 📞 ' + esc(p.customerPhone) : ''}</div>
         </div>
 
