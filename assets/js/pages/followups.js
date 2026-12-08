@@ -345,7 +345,7 @@ function openLeadReport() {
             <select id="leadReportEmployee" class="fk-filter-select">${employeeOptions}</select>
             <select id="leadReportSource" class="fk-filter-select">${sourceOptions}</select>
             <button class="btn btn-primary btn-sm" onclick="renderLeadReport()">🔍 Generate</button>
-            <button class="btn btn-secondary btn-sm" onclick="exportLeadReportCsv()">⬇️ Export CSV</button>
+            <button class="btn btn-secondary btn-sm" onclick="exportLeadReportExcel()">⬇️ Export Excel</button>
           </div>
           <div id="leadReportContent"></div>
         </div>
@@ -373,6 +373,7 @@ function renderLeadReport() {
   const el = $('leadReportContent');
   if (!el) return;
   const entries = getFilteredDailyLeadReportEntries();
+  const sourceRows = getLeadReportSourceRows(entries);
   const totals = entries.reduce((s, e) => {
     s.messenger += Number(e.messenger || 0); s.whatsapp += Number(e.whatsapp || 0);
     s.junk += Number(e.junk || 0); s.reply += Number(e.reply || 0); s.engage += Number(e.engage || 0);
@@ -399,32 +400,387 @@ function renderLeadReport() {
     </div>
     <div class="fk-report-grid">
       <section><h3>Employee Performance</h3><div class="fk-report-table-wrap"><table><thead><tr><th>Employee</th><th>Days</th><th>Leads</th><th>Replies</th><th>Engaged</th><th>Pipeline</th><th>Sales</th></tr></thead><tbody>${staffRows.length ? staffRows.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${r.entries}</td><td>${r.leads}</td><td>${r.reply}</td><td>${r.engage}</td><td>${r.pipeline}</td><td><b style="color:var(--green)">${r.sales}</b></td></tr>`).join('') : '<tr><td colspan="7">No report data</td></tr>'}</tbody></table></div></section>
-      <section><h3>Source Breakdown</h3><div class="fk-source-report">${Object.entries(DAILY_SOURCE_LABELS).map(([key, label]) => {
-        const sourceEntries = entries.filter(e => e.source === key);
-        const leadCount = sourceEntries.reduce((n,e) => n + Number(e.messenger||0) + Number(e.whatsapp||0), 0);
-        const sales = sourceEntries.reduce((n,e) => n + Number(e.sales||0), 0);
-        return `<div><span>${esc(label)}</span><b>${leadCount} leads · ${sales} sales</b></div>`;
-      }).join('')}</div></section>
+      <section><h3>Source Breakdown</h3><div class="fk-source-report">${sourceRows.map(row =>
+        `<div><span>${esc(row.source)}</span><b>${row.messenger} Messenger · ${row.whatsapp} WhatsApp · ${row.sales} sales</b></div>`
+      ).join('') || '<div><span>No source data</span></div>'}</div></section>
     </div>`;
 }
 
-function exportLeadReportCsv() {
+function getLeadReportSourceRows(entries) {
+  const sources = new Map();
+  entries.forEach(entry => {
+    const key = entry.source || 'unknown';
+    if (!sources.has(key)) {
+      sources.set(key, {
+        source: DAILY_SOURCE_LABELS[key] || (key === 'unknown' ? 'Unspecified' : key),
+        messenger: 0,
+        whatsapp: 0,
+        total: 0,
+        salesPipeline: 0,
+        sales: 0,
+        entries: 0
+      });
+    }
+    const row = sources.get(key);
+    row.messenger += Number(entry.messenger || 0);
+    row.whatsapp += Number(entry.whatsapp || 0);
+    row.total += Number(entry.messenger || 0) + Number(entry.whatsapp || 0);
+    row.salesPipeline += Number(entry.salesPipeline || 0);
+    row.sales += Number(entry.sales || 0);
+    row.entries++;
+  });
+  return [...sources.values()].sort((a, b) => a.source.localeCompare(b.source));
+}
+
+function formatLeadReportExportDate(value) {
+  const raw = String(value || '');
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return raw;
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${match[3]} ${months[Number(match[2]) - 1] || match[2]} ${match[1]}`;
+}
+
+async function exportLeadReportExcel() {
   const entries = getFilteredDailyLeadReportEntries();
-  const headers = ['Date','Employee','Source','Campaign','Messenger','WhatsApp','Junk','Reply','Engage','Sales Pipeline','Sales','Groups','Note'];
-  const rows = entries.map(e => [
-    e.date || '', getAssignedName(e.employeeId), DAILY_SOURCE_LABELS[e.source] || e.source || '', e.campaign || '',
-    e.messenger || 0, e.whatsapp || 0, e.junk || 0, e.reply || 0, e.engage || 0,
-    e.salesPipeline || 0, e.sales || 0, e.group || 0, e.note || ''
-  ]);
-  const csv = [headers, ...rows].map(row => row.map(v => '"' + String(v).replace(/"/g,'""') + '"').join(',')).join('\n');
-  const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'daily-crm-report-' + today() + '.csv';
-  a.click();
-  URL.revokeObjectURL(url);
-  toast('📥 Report exported');
+  if (!entries.length) {
+    toast('No report data to export', 'warning');
+    return;
+  }
+
+  showLoading('Preparing Excel export...');
+  try {
+    const xlsx = await loadExternalLibrary('XLSX');
+    const sourceRows = getLeadReportSourceRows(entries);
+    const sourceTotals = sourceRows.reduce((totals, row) => {
+      totals.messenger += row.messenger;
+      totals.whatsapp += row.whatsapp;
+      totals.total += row.total;
+      totals.salesPipeline += row.salesPipeline;
+      totals.sales += row.sales;
+      totals.entries += row.entries;
+      return totals;
+    }, { messenger: 0, whatsapp: 0, total: 0, salesPipeline: 0, sales: 0, entries: 0 });
+    const sourceSummary = [
+      {
+        Source: 'ALL SOURCES',
+        Messenger: sourceTotals.messenger,
+        WhatsApp: sourceTotals.whatsapp,
+        'Total Incoming': sourceTotals.total,
+        'Sales Pipeline': sourceTotals.salesPipeline,
+        Sales: sourceTotals.sales,
+        'Daily Entries': sourceTotals.entries
+      },
+      ...sourceRows.map(row => ({
+        Source: row.source,
+        Messenger: row.messenger,
+        WhatsApp: row.whatsapp,
+        'Total Incoming': row.total,
+        'Sales Pipeline': row.salesPipeline,
+        Sales: row.sales,
+        'Daily Entries': row.entries
+      }))
+    ];
+    const rows = entries.map(e => ({
+      Date: formatLeadReportExportDate(e.date),
+      Employee: getAssignedName(e.employeeId),
+      Source: DAILY_SOURCE_LABELS[e.source] || e.source || '',
+      Campaign: e.campaign || '',
+      Messenger: Number(e.messenger || 0),
+      WhatsApp: Number(e.whatsapp || 0),
+      Junk: Number(e.junk || 0),
+      Reply: Number(e.reply || 0),
+      Engage: Number(e.engage || 0),
+      'Sales Pipeline': Number(e.salesPipeline || 0),
+      Sales: Number(e.sales || 0),
+      Groups: Number(e.group || 0),
+      Note: e.note || ''
+    }));
+    const ws = xlsx.utils.json_to_sheet(rows);
+    ws['!cols'] = [
+      { wch: 16 }, { wch: 24 }, { wch: 18 }, { wch: 24 },
+      { wch: 12 }, { wch: 12 }, { wch: 10 }, { wch: 10 },
+      { wch: 10 }, { wch: 16 }, { wch: 10 }, { wch: 10 },
+      { wch: 48 }
+    ];
+    if (ws['!ref']) ws['!autofilter'] = { ref: ws['!ref'] };
+
+    const summarySheet = xlsx.utils.json_to_sheet(sourceSummary);
+    summarySheet['!cols'] = [
+      { wch: 24 }, { wch: 14 }, { wch: 14 }, { wch: 16 },
+      { wch: 16 }, { wch: 12 }, { wch: 14 }
+    ];
+    if (summarySheet['!ref']) summarySheet['!autofilter'] = { ref: summarySheet['!ref'] };
+
+    const wb = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(wb, summarySheet, 'Source Summary');
+    xlsx.utils.book_append_sheet(wb, ws, 'Daily CRM Report');
+    const filename = `daily-crm-report-${today()}.xlsx`;
+    xlsx.writeFile(wb, filename);
+    toast('📥 Report exported: ' + filename, 'success');
+  } catch (error) {
+    console.error(error);
+    toast('Export failed: ' + error.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+function getFollowupExportMonthKey(value) {
+  if (value == null || value === '') return '';
+  if (typeof value === 'string') {
+    const datePrefix = value.match(/^(\d{4}-\d{2})/);
+    if (datePrefix) return datePrefix[1];
+  }
+
+  let date;
+  if (typeof value.toDate === 'function') {
+    date = value.toDate();
+  } else if (typeof value.seconds === 'number') {
+    date = new Date(value.seconds * 1000);
+  } else {
+    const numericValue = Number(value);
+    date = new Date(typeof value === 'number' && numericValue < 1e12 ? numericValue * 1000 : value);
+  }
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function formatFollowupExportDate(value, includeTime = false) {
+  if (value == null || value === '') return '';
+  let date;
+  if (value instanceof Date) {
+    date = value;
+  } else if (typeof value.toDate === 'function') {
+    date = value.toDate();
+  } else if (typeof value.seconds === 'number') {
+    date = new Date(value.seconds * 1000);
+  } else if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [year, month, day] = value.split('-').map(Number);
+    date = new Date(year, month - 1, day);
+  } else {
+    const numericValue = Number(value);
+    date = new Date(typeof value === 'number' && numericValue < 1e12 ? numericValue * 1000 : value);
+  }
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return String(value);
+
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const formatted = `${String(date.getDate()).padStart(2, '0')} ${months[date.getMonth()]} ${date.getFullYear()}`;
+  if (!includeTime) return formatted;
+  return `${formatted} ${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
+}
+
+function getFollowupExportFieldLabel(key) {
+  const labels = {
+    id: 'Lead ID',
+    type: 'Lead Type',
+    name: 'Lead Name',
+    phone: 'Phone',
+    email: 'Email',
+    date: 'Lead Date',
+    nextDate: 'Next Follow-up',
+    time: 'Follow-up Time',
+    priority: 'Priority',
+    status: 'Status',
+    assignedTo: 'Assigned User ID',
+    source: 'Source',
+    serviceInterest: 'Service Interest',
+    packageInterest: 'Package Interest',
+    campaign: 'Campaign',
+    travelRequirements: 'Travel Requirements',
+    nextAction: 'Next Action',
+    estimatedValue: 'Estimated Value',
+    tags: 'Tags',
+    lostReason: 'Lost Reason',
+    subject: 'Subject',
+    notes: 'Notes',
+    completed: 'Completed',
+    createdAt: 'Created At',
+    updatedAt: 'Updated At',
+    createdBy: 'Created By User ID'
+  };
+  return labels[key] || key.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/^./, char => char.toUpperCase());
+}
+
+function formatFollowupExportValue(key, value) {
+  if (value == null) return '';
+  if (['date', 'nextDate'].includes(key)) return formatFollowupExportDate(value);
+  if (['createdAt', 'updatedAt'].includes(key)) return formatFollowupExportDate(value, true);
+  if (key === 'status') return LEAD_STATUSES[normalizeLeadStatus(value)]?.label || String(value);
+  if (key === 'priority') return String(value).charAt(0).toUpperCase() + String(value).slice(1);
+  if (key === 'source') {
+    const source = LEAD_SOURCES.find(item => item.id === value);
+    return source ? source.label.replace(/^[^\w]+/, '').trim() : String(value);
+  }
+  if (key === 'assignedTo') {
+    return String(value);
+  }
+  if (key === 'completed') return value ? 'Yes' : 'No';
+  if (Array.isArray(value)) {
+    return value.every(item => item == null || ['string', 'number', 'boolean'].includes(typeof item))
+      ? value.filter(item => item != null).join(', ')
+      : JSON.stringify(value);
+  }
+  if (typeof value === 'object') return JSON.stringify(value);
+  return value;
+}
+
+function createFollowupExportSheet(xlsx, rows) {
+  const headers = [...new Set(rows.flatMap(row => Object.keys(row || {})))];
+  const sheet = xlsx.utils.json_to_sheet(rows, { header: headers });
+  sheet['!cols'] = headers.map(header => {
+    const maxLength = rows.reduce((max, row) => {
+      const value = row[header] == null ? '' : String(row[header]);
+      return Math.max(max, value.split(/\r?\n/, 1)[0].length);
+    }, header.length);
+    return { wch: Math.min(52, Math.max(12, maxLength + 2)) };
+  });
+  if (sheet['!ref']) {
+    sheet['!autofilter'] = { ref: sheet['!ref'] };
+    sheet['!rows'] = [{ hpt: 24 }];
+  }
+  return sheet;
+}
+
+async function exportMonthlyFollowupLeadsExcel() {
+  if (!isAdmin()) {
+    toast('Follow-ups is available to Owner/Admin only', 'error');
+    return;
+  }
+
+  const month = $('followExportMonth')?.value || '';
+  if (!/^\d{4}-\d{2}$/.test(month)) {
+    toast('Select a month to export', 'error');
+    return;
+  }
+
+  const leads = (STORE.followups || []).filter(lead => {
+    const leadMonth = getFollowupExportMonthKey(lead.createdAt) || getFollowupExportMonthKey(lead.date);
+    return leadMonth === month;
+  });
+  if (!leads.length) {
+    toast(`No follow-up leads found for ${month}`, 'warning');
+    return;
+  }
+
+  showLoading('Preparing Excel export...');
+  try {
+    const xlsx = await loadExternalLibrary('XLSX');
+    const preferredHeaders = [
+      'id', 'type', 'name', 'phone', 'email', 'date', 'nextDate', 'time', 'priority', 'status',
+      'assignedTo', 'source', 'serviceInterest', 'packageInterest', 'campaign', 'travelRequirements',
+      'nextAction', 'estimatedValue', 'tags', 'lostReason', 'subject', 'notes', 'completed',
+      'createdAt', 'updatedAt', 'createdBy'
+    ];
+    const allKeys = new Set(leads.flatMap(lead => Object.keys(lead || {})));
+    const detailHeaders = [
+      ...preferredHeaders.filter(key => allKeys.has(key)),
+      ...[...allKeys].filter(key => !preferredHeaders.includes(key) && !['activities', 'auditTrail'].includes(key)).sort()
+    ];
+    const toLeadRow = (lead, keys, includeHistoryCounts = false) => {
+      const row = {};
+      keys.forEach(key => {
+        if (key === 'assignedTo') {
+          const member = TEAM_MEMBERS.find(item => String(item.id) === String(lead.assignedTo));
+          row['Assigned Member'] = member?.name || '';
+        }
+        row[getFollowupExportFieldLabel(key)] = formatFollowupExportValue(key, lead[key]);
+      });
+      if (includeHistoryCounts) {
+        row['Activity Count'] = Array.isArray(lead.activities) ? lead.activities.length : 0;
+        row['Audit Event Count'] = Array.isArray(lead.auditTrail) ? lead.auditTrail.length : 0;
+      }
+      return row;
+    };
+    const directoryRows = leads.map(lead => ({
+      'Lead ID': formatFollowupExportValue('id', lead.id),
+      'Lead Name': lead.name || '',
+      Phone: lead.phone || '',
+      Status: formatFollowupExportValue('status', lead.status),
+      Priority: formatFollowupExportValue('priority', lead.priority),
+      'Assigned Member': TEAM_MEMBERS.find(item => String(item.id) === String(lead.assignedTo))?.name || '',
+      Source: formatFollowupExportValue('source', lead.source),
+      'Lead Date': formatFollowupExportValue('date', lead.date),
+      'Next Follow-up': formatFollowupExportValue('nextDate', lead.nextDate),
+      'Follow-up Time': lead.time || '',
+      'Service Interest': formatFollowupExportValue('serviceInterest', lead.serviceInterest),
+      'Estimated Value': formatFollowupExportValue('estimatedValue', lead.estimatedValue),
+      'Next Action': lead.nextAction || ''
+    }));
+    const leadRows = leads.map(lead => toLeadRow(lead, detailHeaders, true));
+
+    const activityRows = leads.flatMap(lead => (Array.isArray(lead.activities) ? lead.activities : []).map(activity => ({
+      'Lead ID': lead.id ?? '',
+      'Lead Name': lead.name || '',
+      Phone: lead.phone || '',
+      ...Object.fromEntries(Object.entries(activity).map(([key, value]) => [
+        key === 'id' ? 'Activity ID' : getFollowupExportFieldLabel(key),
+        formatFollowupExportValue(key, value)
+      ]))
+    })));
+    const auditRows = leads.flatMap(lead => (Array.isArray(lead.auditTrail) ? lead.auditTrail : []).map(event => ({
+      'Lead ID': lead.id ?? '',
+      'Lead Name': lead.name || '',
+      Phone: lead.phone || '',
+      ...Object.fromEntries(Object.entries(event).map(([key, value]) => [
+        key === 'id' ? 'Audit Event ID' : getFollowupExportFieldLabel(key),
+        formatFollowupExportValue(key, value)
+      ]))
+    })));
+
+    const monthDate = new Date(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 1, 1);
+    const monthLabel = `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][monthDate.getMonth()]} ${monthDate.getFullYear()}`;
+    const summaryRows = [
+      ['MONTHLY FOLLOW-UP LEADS EXPORT', '', ''],
+      ['Selected month / নির্বাচিত মাস', monthLabel],
+      ['Exported on / রপ্তানির তারিখ', formatFollowupExportDate(new Date(), true)],
+      ['Total leads / মোট লিড', leads.length],
+      ['Month rule / মাস নির্ধারণ', 'Created At; if missing, Lead Date'],
+      [],
+      ['STATUS BREAKDOWN / স্ট্যাটাস', '', '']
+    ];
+    const mergedSummaryRows = [0, 6, summaryRows.length + Object.keys(LEAD_STATUSES).length + 2];
+    summaryRows.push(['Status', 'Lead count']);
+    Object.entries(LEAD_STATUSES).forEach(([status, config]) => {
+      summaryRows.push([config.label, leads.filter(lead => normalizeLeadStatus(lead.status) === status).length]);
+    });
+    summaryRows.push([], ['WORKBOOK GUIDE / শিটের নির্দেশনা', '', ''], ['Sheet', 'Contents']);
+    const guideRows = [
+      ['Lead Directory', 'Quick contact/follow-up list / দ্রুত contact ও follow-up দেখুন'],
+      ['Lead Details', 'All saved fields, notes and tags / সব lead তথ্য, note ও tag'],
+      ['Activities', 'Call, WhatsApp and note history / যোগাযোগের history'],
+      ['Audit Trail', 'Status and assignment changes / status ও assignment পরিবর্তন']
+    ];
+    summaryRows.push(...guideRows);
+    const summarySheet = xlsx.utils.aoa_to_sheet(summaryRows);
+    summarySheet['!cols'] = [{ wch: 32 }, { wch: 30 }, { wch: 72 }];
+    summarySheet['!merges'] = mergedSummaryRows.map(row => ({
+      s: { r: row, c: 0 },
+      e: { r: row, c: 2 }
+    }));
+    summarySheet['!rows'] = summaryRows.map((row, index) => ({
+      hpt: index === 0 ? 30 : mergedSummaryRows.includes(index) ? 24 : row.length ? 20 : 8
+    }));
+
+    const workbook = xlsx.utils.book_new();
+    xlsx.utils.book_append_sheet(workbook, summarySheet, 'Summary');
+    xlsx.utils.book_append_sheet(workbook, createFollowupExportSheet(xlsx, directoryRows), 'Lead Directory');
+    xlsx.utils.book_append_sheet(workbook, createFollowupExportSheet(xlsx, leadRows), 'Lead Details');
+    if (activityRows.length) {
+      xlsx.utils.book_append_sheet(workbook, createFollowupExportSheet(xlsx, activityRows), 'Activities');
+    }
+    if (auditRows.length) {
+      xlsx.utils.book_append_sheet(workbook, createFollowupExportSheet(xlsx, auditRows), 'Audit Trail');
+    }
+
+    const filename = `follow-up-leads-${month}.xlsx`;
+    xlsx.writeFile(workbook, filename);
+    toast(`📥 Exported ${leads.length} leads for ${monthLabel}`, 'success');
+  } catch (error) {
+    console.error(error);
+    toast('Export failed: ' + error.message, 'error');
+  } finally {
+    hideLoading();
+  }
 }
 
 /* ==================== OPEN FOLLOW SETUP ==================== */
@@ -1163,6 +1519,12 @@ function renderFollowups() {
   if (currentFollowTab === 'package') {
     renderPackageFollowTab();
     return;
+  }
+
+  const exportMonth = $('followExportMonth');
+  if (exportMonth && !exportMonth.value) {
+    const now = new Date();
+    exportMonth.value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   }
 
   /* Populate team dropdown */

@@ -63,6 +63,10 @@ Admin-এর **Follow-ups** page খুলে **Add Lead** চাপুন। Le
 
 Follow-ups page-এ **Leads, Packages, Daily Entry, Report**, Kanban/List view এবং search/filter আছে। Overdue বা আজকের follow-up আগে দেখুন। এখানকার lead তথ্য সঠিক রাখলে Dashboard queue-ও কাজে লাগে।
 
+**Report → Export Excel** করলে Daily CRM report `.xlsx` ফাইলে নামবে। প্রথম **Source Summary** sheet-এ প্রতিটি source অনুযায়ী Messenger ও WhatsApp lead-এর আলাদা সংখ্যা, মোট incoming, sales pipeline ও sales থাকবে; পরের sheet-এ daily entry-র বিস্তারিত থাকবে। Date `DD Mon YYYY` আকারে দেখা যাবে, কলামের width আর filter-ও প্রস্তুত থাকবে।
+
+Lead list-এর **Export month** নির্বাচন করে **Export All Leads** চাপলে ওই মাসে তৈরি হওয়া সব lead-এর formatted Excel workbook local device-এ download হবে। **Summary** sheet-এ export-এর সময়কাল ও status count, **Lead Directory**-তে দ্রুত দেখার মতো contact/follow-up তথ্য, **Lead Details**-এ সব field, আর থাকলে **Activities** ও **Audit Trail** sheet-এ history থাকবে। পুরোনো record-এ creation date না থাকলে lead date দিয়ে মাস নির্ধারিত হবে।
+
 ### ধাপ ২ — সঠিক package তৈরির পদ্ধতি বেছে নিন
 
 Dashboard-এর **Quick Start** বা **Packages** page থেকে প্রয়োজনমতো বেছে নিন:
@@ -221,11 +225,16 @@ Daily self-reported lead count leaderboard-এ শুধু তথ্য হি�
 
 ### Backup
 
-Admin **Accounts → Backup** থেকে JSON business backup download করতে পারেন। এতে customer, package, vendor, payment, follow-up/CRM-সহ নির্দিষ্ট business records থাকে। **Login credentials, app settings, images এবং uploaded documents/files backup-এ থাকে না।** Backup file-এ ব্যক্তিগত/আর্থিক তথ্য থাকতে পারে—নিরাপদ জায়গায় রাখুন, অনিরাপদে share করবেন না।
+Admin **Accounts → Full Backup** থেকে full app-data backup local device-এ download করতে পারেন। Backup-এ business/CRM/accounting records, tasks, app settings এবং Firestore-এ রাখা images/files থাকে। Browser সমর্থন করলে file `.json.gz` হিসেবে compressed হবে। **Login credentials, staff access profiles, browser-local preferences/session data এবং app source code backup-এ থাকে না।** Backup-এ ব্যক্তিগত/আর্থিক তথ্য থাকতে পারে—নিরাপদ জায়গায় রাখুন, অনিরাপদে share করবেন না।
 
 ### Restore
 
-Restore কেবল Admin-এর জন্য। Restore-এর আগে সঠিক Umrah Builder backup file বেছে preview ভালো করে পড়ুন। Restore **নতুন record যোগ করে; একই ID-র existing record overwrite করে না**, duplicate ID skip করে। Settings, image, uploaded file ও login credentials restore হয় না। ভুল backup restore না করতে প্রয়োজনে আগে বর্তমান backup নিন।
+Restore কেবল Admin-এর জন্য। `.json` বা `.json.gz` backup বেছে preview-তে record count দেখে **Merge** অথবা **Replace all app data** বেছে নিন:
+
+- **Merge:** backup-এ থাকা নতুন ID-র record যোগ হয়; একই ID-র existing record বদলায় না।
+- **Replace:** বর্তমান app data backup-এর data দিয়ে প্রতিস্থাপিত হয়। আগে current data-র safety backup download শুরু হবে; সেটি নিরাপদে রেখে তারপর confirm করুন।
+
+Replace-এ audit history immutable হওয়ায় পুরোনো/current audit log মুছে যায় না। Login credentials ও staff access profiles কোনো restore mode-এই restore হয় না। পুরোনো business-only backup শুধু Merge করা যায়; full replace করা যায় না।
 
 ## ৭. User role ও কার কী access
 

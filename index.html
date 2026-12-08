@@ -436,6 +436,11 @@
           <select id="followFilterDate" class="fk-filter-select" onchange="followFilterDateChange(this.value)"><option value="all">📅 All Time</option><option value="today">🔥 Today</option><option value="week">🗓️ This Week</option><option value="overdue">⚠️ Overdue</option></select>
             <input type="date" id="followFilterDateFrom" class="fk-filter-select" onchange="followDateRangeChange()" title="From date">
             <input type="date" id="followFilterDateTo" class="fk-filter-select" onchange="followDateRangeChange()" title="To date">
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--text-2)" title="Select the lead creation month to export">
+              <span>Export month</span>
+              <input type="month" id="followExportMonth" class="fk-filter-select">
+            </label>
+            <button class="btn btn-secondary btn-sm" onclick="exportMonthlyFollowupLeadsExcel()">📥 Export All Leads</button>
             <select id="followFilterService" class="fk-filter-select" onchange="followFilterServiceChange(this.value)"><option value="all">🧳 All Services</option></select>
             <select id="followFilterCampaign" class="fk-filter-select" onchange="followFilterCampaignChange(this.value)"><option value="all">📣 All Campaigns</option></select>
           <button class="btn btn-ghost btn-sm" onclick="clearFollowFilters()" title="Clear filters">↻ Reset</button>
@@ -733,7 +738,7 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div style="width:52px;height:52px;border-radius:14px;background:linear-gradient(135deg,#f59e0b,#d97706);display:flex;align-items:center;justify-content:center;font-size:24px;color:#fff;flex-shrink:0">💼</div>
             <div><div class="an-profile-name">Accounts & Ledger</div><div class="an-profile-role" id="accountsPeriodLabel">Real-time financial summary</div></div>
           </div>
-          <div class="accounts-header-actions"><button class="btn btn-danger btn-sm" onclick="openRefundModal()">♻️ Add Refund</button><button class="btn btn-primary btn-sm" onclick="openCreateInvoiceModal()">🧾 Create Invoice</button><button class="btn btn-primary btn-sm" onclick="openPaymentAdviceModal()">📄 Payment Advice</button><button class="btn btn-primary btn-sm" id="businessBackupButton" style="display:none" onclick="exportBusinessBackup()">⬇️ Backup</button><input id="businessRestoreFile" type="file" accept=".json,application/json" style="display:none" onchange="restoreBusinessBackup(event)"><button class="btn btn-primary btn-sm" id="businessRestoreButton" style="display:none" onclick="document.getElementById('businessRestoreFile').click()">↥ Restore</button><button class="btn btn-primary btn-sm" onclick="renderAccounts()">↻ Refresh</button></div>
+          <div class="accounts-header-actions"><button class="btn btn-danger btn-sm" onclick="openRefundModal()">♻️ Add Refund</button><button class="btn btn-primary btn-sm" onclick="openCreateInvoiceModal()">🧾 Create Invoice</button><button class="btn btn-primary btn-sm" onclick="openPaymentAdviceModal()">📄 Payment Advice</button><button class="btn btn-primary btn-sm" id="businessBackupButton" style="display:none" onclick="exportBusinessBackup()">⬇️ Full Backup</button><input id="businessRestoreFile" type="file" accept=".json,.gz,application/json,application/gzip" style="display:none" onchange="restoreBusinessBackup(event)"><button class="btn btn-primary btn-sm" id="businessRestoreButton" style="display:none" onclick="document.getElementById('businessRestoreFile').click()">↥ Restore</button><button class="btn btn-primary btn-sm" onclick="renderAccounts()">↻ Refresh</button></div>
           
         </div>
         <div class="an-kpi-grid">
@@ -2182,7 +2187,7 @@ Cancellation within 24 hours: No refund</textarea></div>
      ============================================================ -->
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-app.js";
-  import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, orderBy, limit, onSnapshot, runTransaction } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
+  import { getFirestore, doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, orderBy, limit, onSnapshot, runTransaction, documentId, Timestamp, Bytes } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js";
   import { getAuth, onAuthStateChanged, signOut, GoogleAuthProvider, linkWithPopup, updateProfile, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, linkWithCredential, updatePassword } from "https://www.gstatic.com/firebasejs/12.19.0/firebase-auth.js";
   const firebaseConfig = { apiKey: "AIzaSyAQU6J2Wjb9lHiZEvyKB2q1D5aHKAz9jAo", authDomain: "umrah-package-builder.firebaseapp.com", projectId: "umrah-package-builder", storageBucket: "umrah-package-builder.firebasestorage.app", messagingSenderId: "867591484402", appId: "1:867591484402:web:295974892b167e4743716b" };
   const app = initializeApp(firebaseConfig);
@@ -2190,7 +2195,7 @@ Cancellation within 24 hours: No refund</textarea></div>
   const auth = getAuth(app);
   window.firebaseDB = firestore;
   window.firebaseAuth = auth;
-  window.firebaseFns = { doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, orderBy, limit, onSnapshot, runTransaction };
+  window.firebaseFns = { doc, setDoc, getDoc, collection, getDocs, deleteDoc, query, where, orderBy, limit, onSnapshot, runTransaction, documentId, Timestamp, Bytes };
   window.firebaseAuthFns = { onAuthStateChanged, signOut, GoogleAuthProvider, linkWithPopup, updateProfile, EmailAuthProvider, reauthenticateWithCredential, reauthenticateWithPopup, linkWithCredential, updatePassword };
   window.firebaseReady = true;
 
