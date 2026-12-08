@@ -30,6 +30,14 @@ service cloud.firestore {
       return hasProfile() && role() == 'staff';
     }
 
+    function canCreatePackage() {
+      return isAdmin() || isStaff();
+    }
+
+    function canCreateDailyLeadEntry() {
+      return isAdmin() || isStaff();
+    }
+
     function canUseAccounts() {
       return isAdmin() || isAccountant();
     }
@@ -44,6 +52,17 @@ service cloud.firestore {
         && request.resource.data.get('refundAmount', 0) is number
         && request.resource.data.get('refundAmount', 0) > resource.data.get('refundAmount', 0)
         && request.resource.data.get('updatedAt', 0) is number;
+    }
+
+    function packageAttributionUnchanged() {
+      return request.resource.data.get('userId', '') == resource.data.get('userId', '')
+        && request.resource.data.get('salesOwnerId', request.resource.data.get('userId', ''))
+          == resource.data.get('salesOwnerId', resource.data.get('userId', ''));
+    }
+
+    function dailyLeadAttributionUnchanged() {
+      return request.resource.data.get('employeeId', '') == resource.data.get('employeeId', '')
+        && request.resource.data.get('createdBy', null) == resource.data.get('createdBy', null);
     }
 
     function isTaskCreator(task) {
@@ -175,39 +194,53 @@ service cloud.firestore {
     }
 
     match /makkahHotels/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /madinahHotels/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /vacationHotels/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /flights/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /transports/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /visas/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /ziyarah/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
     match /services/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin() || isStaff();
+      allow write: if isAdmin();
     }
 
     match /packages/{id} {
       allow read: if hasProfile();
-      allow create, delete: if isAdmin();
-      allow update: if isAdmin() || accountantPackageRefundUpdate();
+      allow create: if canCreatePackage()
+        && request.resource.data.get('userId', '') == request.auth.uid
+        && request.resource.data.get('salesOwnerId', '') == request.auth.uid;
+      allow update: if (isAdmin() && packageAttributionUnchanged())
+        || accountantPackageRefundUpdate();
+      allow delete: if isAdmin();
     }
 
     match /customers/{id} {
       allow read: if hasProfile();
-      allow create, update, delete: if canUseAccounts();
+      allow create: if canUseAccounts()
+        || (isStaff() && request.resource.data.get('userId', '') == request.auth.uid);
+      allow update, delete: if canUseAccounts();
     }
 
     match /vendors/{id} {
@@ -224,7 +257,13 @@ service cloud.firestore {
     }
 
     match /dailyLeadEntries/{id} {
-      allow read, write: if isAdmin();
+      allow read: if isAdmin()
+        || (isStaff() && resource.data.get('createdBy', '') == request.auth.uid);
+      allow create: if canCreateDailyLeadEntry()
+        && request.resource.data.get('employeeId', '') == request.auth.uid
+        && request.resource.data.get('createdBy', '') == request.auth.uid;
+      allow update: if isAdmin() && dailyLeadAttributionUnchanged();
+      allow delete: if isAdmin();
     }
 
     match /auditLogs/{id} {

@@ -40,7 +40,7 @@ const ROLE_PERMISSIONS = {
     canDeletePackage: false
   },
   staff: {
-    pages: ['documents', 'reports', 'settings'],
+    pages: ['packages', 'followups', 'documents', 'reports', 'settings'],
     canAddPayment: false,
     canAddRefund: false,
     canPayVendor: false,
@@ -48,7 +48,7 @@ const ROLE_PERMISSIONS = {
     canDeleteAnyDoc: false,
     canManageStaff: false,
     canEditSettings: false,
-    canCreatePackage: false,
+    canCreatePackage: true,
     canEditPackage: false,
     canDeletePackage: false
   }
@@ -157,8 +157,8 @@ function applyRoleToSidebar() {
     section.style.display = hasVisible ? '' : 'none';
   });
 
-  /* 3. Hide "New Package" buttons if not admin */
-  if (!isAdmin()) {
+  /* 3. Hide package creation buttons when the role cannot create packages */
+  if (!canDo('canCreatePackage')) {
     document.querySelectorAll('button').forEach(btn => {
       const txt = (btn.textContent || '').trim();
       if (txt.includes('New Package') ||
@@ -169,19 +169,19 @@ function applyRoleToSidebar() {
     });
   }
 
-  /* 4. Hide package-related UI for non-admin */
+  /* 4. Hide admin-only UI for non-admin */
   if (!isAdmin()) {
-    document.querySelectorAll('.table-head-actions button, .topbar-right button').forEach(btn => {
-      const txt = (btn.textContent || '').trim();
-      if (txt.includes('Create') || txt.includes('New Package')) {
-        btn.style.display = 'none';
-      }
-    });
-
-    if (!isAdmin()) {
-      const createTaskButton = document.getElementById('tkCreateTaskButton');
-      if (createTaskButton) createTaskButton.style.display = 'none';
+    if (!canDo('canCreatePackage')) {
+      document.querySelectorAll('.table-head-actions button, .topbar-right button').forEach(btn => {
+        const txt = (btn.textContent || '').trim();
+        if (txt.includes('Create') || txt.includes('New Package')) {
+          btn.style.display = 'none';
+        }
+      });
     }
+
+    const createTaskButton = document.getElementById('tkCreateTaskButton');
+    if (createTaskButton) createTaskButton.style.display = 'none';
 
     /* Hide Quick Start card */
     document.querySelectorAll('.quick-card').forEach(el => {

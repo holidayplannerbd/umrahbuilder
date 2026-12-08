@@ -374,6 +374,28 @@ async function restoreBusinessBackup(event) {
 
     const mode = await createRestoreChoiceModal(counts, file.name, isFullBackup);
     if (!mode) return false;
+    const existingIds = new Map(
+      [...currentByName].map(([name, records]) => [name, new Set(records.map(record => String(record.id)))])
+    );
+    const recordsToRestore = name => {
+      const records = backup.collections[name] || [];
+      if (mode === 'replace') return records;
+      const existing = existingIds.get(name) || new Set();
+      return records.filter(record => !existing.has(String(record.id)));
+    };
+    const currentUid = window.firebaseAuth?.currentUser?.uid || '';
+    const incompatiblePackages = recordsToRestore(STORES.packages).filter(record =>
+      record.userId !== currentUid || record.salesOwnerId !== currentUid
+    );
+    const incompatibleDailyEntries = recordsToRestore(STORES.dailyLeadEntries).filter(record =>
+      record.employeeId !== currentUid || record.createdBy !== currentUid
+    );
+    if (incompatiblePackages.length || incompatibleDailyEntries.length) {
+      throw new Error(
+        'This backup contains package or Daily Entry records attributed to other accounts. '
+        + 'No data was changed because attribution is locked. A trusted admin restore process is required for these records.'
+      );
+    }
     if (mode === 'replace') {
       downloadPreparedBackup(preparedSafetyBackup, 'umrah-builder-pre-restore-safety');
       if (!confirm(
@@ -382,9 +404,6 @@ async function restoreBusinessBackup(event) {
       )) return false;
     }
 
-    const existingIds = new Map(
-      [...currentByName].map(([name, records]) => [name, new Set(records.map(record => String(record.id)))])
-    );
     const replaceableEntries = backupEntries.filter(([name]) => name !== 'auditLogs');
     const deleteCount = mode === 'replace'
       ? replaceableEntries.reduce((sum, [name]) => sum + (currentByName.get(name) || []).length, 0)

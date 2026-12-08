@@ -423,8 +423,8 @@
             <button class="btn btn-ghost btn-sm" onclick="switchFollowTab('package')" id="followTabPackage">📦 Packages</button>
             <button class="btn btn-secondary btn-sm" onclick="switchFollowTab('lead')" id="followTabLead">👤 Leads</button>
             <button class="btn btn-ghost btn-sm" onclick="switchFollowTab('daily')" id="followTabDaily">📅 Daily Entry</button>
-            <button class="btn btn-secondary btn-sm" onclick="openLeadReport()">📊 Report</button>
-            <button class="btn btn-primary btn-sm" onclick="openFollowSetup()">➕ Add Lead</button>
+            <button class="btn btn-secondary btn-sm" onclick="openLeadReport()" id="followTabReport">📊 Report</button>
+            <button class="btn btn-primary btn-sm" onclick="openFollowSetup()" id="followAddLeadButton">➕ Add Lead</button>
           </div>
         </div>
           <div class="fk-control-summary" id="fkControlSummary"></div>
@@ -1406,7 +1406,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div class="grid-3">
             <div class="field"><label>Package Title</label><input id="vacationPackageName" type="text"></div>
             <div class="field"><label>Status</label><select id="vacationStatus"><option>Draft</option><option>Quoted</option><option>Confirmed</option><option>Paid</option><option>Cancelled</option></select></div>
-            <div class="field"><label>Sales Owner <span class="req">*</span></label><select id="vacationSalesOwner" required></select></div>
+            <div class="field"><label>Sales Owner (creator account)</label><select id="vacationSalesOwner"></select></div>
             <div class="field"><label>Quotation valid until</label><input id="vacationValidUntil" type="date"></div>
             <div class="field"><label>Customer <span class="req">*</span></label><input id="vacationCustomerName" list="vacationCustomerOptions" autocomplete="name"><datalist id="vacationCustomerOptions"></datalist></div>
             <div class="field"><label>Phone</label><input id="vacationCustomerPhone" type="tel" autocomplete="tel"></div>
@@ -1484,7 +1484,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div class="grid-2">
             <div class="field"><label>Package Category</label><select id="autoPackageType" onchange="updateAutoPackageType()"></select></div>
             <div class="field"><label>Package Nights</label><input type="text" id="autoPackageDuration" readonly value="0 nights"></div>
-            <div class="field"><label>Sales Owner <span class="req">*</span></label><select id="autoSalesOwner" required></select></div>
+            <div class="field"><label>Sales Owner (creator account)</label><select id="autoSalesOwner"></select></div>
             <div class="field"><label>Check In <span class="req">*</span></label><input type="date" id="autoCheckIn" onchange="updateAutoPackageNights(true,true)"></div>
             <div class="field"><label>Check Out <span class="req">*</span></label><input type="date" id="autoCheckOut" onchange="updateAutoPackageNights(true,true)"></div>
             <div class="field auto-customer-field">
@@ -1654,7 +1654,7 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Quotation Ref</label><div style="display:flex;gap:6px"><input type="text" id="pkgRefNo" readonly style="flex:1"><button class="btn btn-secondary btn-sm" onclick="regenerateRefNo()">🔄</button></div></div>
             <div class="field"><label>Package Type</label><select id="pkgType"><option>Economy</option><option selected>Standard</option><option>Premium</option><option>VIP</option><option>Ramadan</option></select></div>
             <div class="field"><label>Status</label><select id="pkgStatus"><option>Draft</option><option>Quoted</option><option>Follow-up</option><option>Confirmed</option><option>Paid</option><option>Visa Processing</option><option>Ticketed</option><option>Completed</option><option>Cancelled</option><option>No Response</option></select></div>
-            <div class="field"><label>Sales Owner <span class="req">*</span></label><select id="pkgSalesOwner" required></select><div class="err-msg">Select a sales owner</div></div>
+            <div class="field"><label>Sales Owner (creator account)</label><select id="pkgSalesOwner"></select></div>
             <div class="field"><label>Check In</label><input type="date" id="pkgCheckIn" onchange="calcDuration()"></div>
             <div class="field"><label>Check Out</label><input type="date" id="pkgCheckOut" onchange="calcDuration()"></div>
             <div class="field"><label>Nights / Days</label><input type="text" id="pkgNights" value="0 Nights / 0 Days" readonly></div>
@@ -1770,7 +1770,7 @@ Cancellation within 24 hours: No refund</textarea></div>
       <input type="hidden" id="dailyLeadEditId">
       <div class="grid-2">
         <div class="field"><label>Date <span class="req">*</span></label><input type="date" id="dailyLeadDate"><div class="err-msg">Required</div></div>
-        <div class="field"><label>Employee <span class="req">*</span></label><select id="dailyLeadEmployee"></select><div class="err-msg">Required</div></div>
+        <div class="field"><label>Employee (creator account)</label><select id="dailyLeadEmployee"></select></div>
         <div class="field"><label>Lead Source <span class="req">*</span></label><select id="dailyLeadSource"><option value="">-- Select Source --</option><option value="messenger">Facebook Messenger</option><option value="whatsapp">WhatsApp</option><option value="instagram">Instagram</option><option value="website">Website</option><option value="referral">Referral</option><option value="cold_call">Cold Call</option><option value="walkin">Walk-in</option><option value="other">Other</option></select><div class="err-msg">Required</div></div>
         <div class="field"><label>Campaign</label><input type="text" id="dailyLeadCampaign" placeholder="Ramadan Campaign"></div>
         <div class="field"><label>Messenger Leads</label><input type="number" id="dailyMessenger" min="0" value="0"></div>

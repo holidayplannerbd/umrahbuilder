@@ -558,11 +558,11 @@ function updateVacationEstimate() {
 }
 
 async function openVacationPackageModal(packageData = null) {
-  if (!isAdmin()) {
-    toast('Only an admin can create or edit packages.', 'error');
+  const pkg = packageData && typeof packageData === 'object' ? packageData : null;
+  if (!canDo(pkg ? 'canEditPackage' : 'canCreatePackage')) {
+    toast('You do not have permission to create or edit packages.', 'error');
     return;
   }
-  const pkg = packageData && typeof packageData === 'object' ? packageData : null;
   const savedStays = [...(pkg?.makkahHotels || []), ...(pkg?.madinahHotels || [])];
   vacationAddonItems = [];
   vacationAddonCounter = 0;
@@ -574,7 +574,7 @@ async function openVacationPackageModal(packageData = null) {
   vacationInstallmentCounter = 0;
   $('vacationPackageEditId').value = pkg?.id || '';
   $('vacationPackageHeading').textContent = pkg ? '✏️ Edit Vacation Package' : '🏖️ Create Vacation Package';
-  populateSalesOwnerSelect('vacationSalesOwner', pkg?.salesOwnerId || pkg?.userId || '');
+  populateSalesOwnerSelect('vacationSalesOwner', pkg?.salesOwnerId || pkg?.userId || '', Boolean(pkg));
   $('vacationPackageName').value = pkg?.name || '';
   $('vacationCustomerName').value = pkg?.customerName || '';
   $('vacationCustomerPhone').value = pkg?.customerPhone || '';
@@ -660,8 +660,9 @@ function vacationRoomAssignments(adults, children, count, roomType, nights, sell
 }
 
 async function saveVacationPackage(collectAfterSave = false) {
-  if (!isAdmin()) {
-    toast('Only an admin can create or edit packages.', 'error');
+  const editId = $('vacationPackageEditId').value;
+  if (!canDo(editId ? 'canEditPackage' : 'canCreatePackage')) {
+    toast('You do not have permission to create or edit packages.', 'error');
     return;
   }
   const customerName = strVal('vacationCustomerName').trim();
@@ -674,6 +675,16 @@ async function saveVacationPackage(collectAfterSave = false) {
   const child = Math.max(0, parseInt(strVal('vacationPaxChild'), 10) || 0);
   const infant = Math.max(0, parseInt(strVal('vacationPaxInfant'), 10) || 0);
   const dateRange = getVacationDateRange();
+  const previous = editId ? STORE.packages.find(pkg => String(pkg.id) === String(editId)) : null;
+  const currentUid = window.firebaseAuth?.currentUser?.uid || '';
+  if (!currentUid) {
+    toast('Sign in before saving a package.', 'error');
+    return;
+  }
+  if (editId && !previous) {
+    toast('The package being edited could not be found.', 'error');
+    return;
+  }
   const nights = getVacationNights();
   const days = dateRange.checkIn && dateRange.checkOut
     ? Math.round((new Date(`${dateRange.checkOut}T00:00:00`) - new Date(`${dateRange.checkIn}T00:00:00`)) / 86400000) + 1
@@ -681,7 +692,6 @@ async function saveVacationPackage(collectAfterSave = false) {
   const errorEl = $('vacationPackageError');
   const errors = [];
 
-  if (!strVal('vacationSalesOwner')) errors.push('Select a sales owner.');
   if (!vacationCityStops.length) errors.push('Add at least one city stop.');
   vacationCityStops.forEach((stop, index) => {
     const hotel = getVacationHotel(stop.hotelId);
@@ -733,9 +743,6 @@ async function saveVacationPackage(collectAfterSave = false) {
   }
   errorEl.textContent = '';
 
-  const editId = $('vacationPackageEditId').value;
-  const previous = editId ? STORE.packages.find(pkg => String(pkg.id) === String(editId)) : null;
-  const currentUid = window.firebaseAuth?.currentUser?.uid || null;
   let customerId = null;
   try {
     let customer = previous?.customerId
@@ -747,20 +754,22 @@ async function saveVacationPackage(collectAfterSave = false) {
     if (!customer) customer = STORE.customers.find(item => String(item.customerName || '').toLocaleLowerCase() === customerName.toLocaleLowerCase());
     if (customer) {
       customerId = customer.id;
-      await dbSave(STORES.customers, {
-        ...customer,
-        customerName,
-        phone: customerPhone || customer.phone || '',
-        email: customerEmail || customer.email || '',
-        passport: customerPassport || customer.passport || '',
-        passportExpiry: customerPassportExpiry || customer.passportExpiry || '',
-        nationality: customerNationality || customer.nationality || '',
-        userId: customer.userId || currentUid,
-        updatedAt: Date.now()
-      });
+      if (isAdmin()) {
+        await dbSave(STORES.customers, {
+          ...customer,
+          customerName,
+          phone: customerPhone || customer.phone || '',
+          email: customerEmail || customer.email || '',
+          passport: customerPassport || customer.passport || '',
+          passportExpiry: customerPassportExpiry || customer.passportExpiry || '',
+          nationality: customerNationality || customer.nationality || '',
+          userId: customer.userId || currentUid,
+          updatedAt: Date.now()
+        });
+      }
     } else {
       customerId = Date.now();
-      await dbSave(STORES.customers, {
+      const newCustomer = {
         id: customerId,
         customerName,
         phone: customerPhone,
@@ -771,9 +780,11 @@ async function saveVacationPackage(collectAfterSave = false) {
         userId: currentUid,
         payments: [],
         createdAt: Date.now()
-      });
+      };
+      await dbSave(STORES.customers, newCustomer);
+      if (!isAdmin()) STORE.customers.push(newCustomer);
     }
-    STORE.customers = await dbGetAll(STORES.customers);
+    if (isAdmin()) STORE.customers = await dbGetAll(STORES.customers);
 
     const paxChargeable = adult + child;
     const services = vacationAddonItems.map(item => ({
@@ -844,11 +855,13 @@ async function saveVacationPackage(collectAfterSave = false) {
     const firstRoomType = vacationCityStops[0]?.roomType || 'double';
     const totalRooms = vacationCityStops.reduce((sum, stop) => sum + stop.roomCount, 0);
     const status = strVal('vacationStatus', 'Draft');
-    const salesOwnerId = strVal('vacationSalesOwner');
+    const salesOwnerId = previous
+      ? previous.salesOwnerId || previous.userId || ''
+      : currentUid;
     const packageData = {
       ...(previous || {}),
       id: previous?.id || Date.now(),
-      userId: previous?.userId || currentUid,
+      userId: previous ? previous.userId || '' : currentUid,
       salesOwnerId,
       statusHistory: buildPackageStatusHistory(previous, status),
       packageKind: 'vacation',

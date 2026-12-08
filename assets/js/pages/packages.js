@@ -445,6 +445,7 @@ function renderPackages() {
   }
 
   list.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const canEditPackages = typeof canDo !== 'function' || canDo('canEditPackage');
 
   if (!list.length) {
     const filtered = Boolean(pkgSearchQuery) || statusFilter !== 'all';
@@ -475,17 +476,21 @@ function renderPackages() {
       </div>
       <span class="pkg-row-badge ${cls}">${esc(p.status || 'Draft')}</span>
       <span class="pkg-row-price">${fmt(p.grandTotal)}</span>
-      <div style="display:flex;gap:4px;flex-shrink:0" onclick="event.stopPropagation()">
+      ${canEditPackages ? `<div style="display:flex;gap:4px;flex-shrink:0" onclick="event.stopPropagation()">
         <button class="btn btn-sm btn-ghost btn-icon" onclick="duplicatePackage(${p.id})">📋</button>
         <button class="btn btn-sm btn-ghost btn-icon" onclick="editPackage(${p.id})">✏️</button>
         <button class="btn btn-sm btn-ghost btn-icon" onclick="deletePackage(${p.id})">🗑️</button>
-      </div>
+      </div>` : ''}
     </div>`;
   }).join('') + `</div>`;
 }
 
 /* ==================== DELETE ==================== */
 function deletePackage(id) {
+  if (typeof canDo === 'function' && !canDo('canDeletePackage')) {
+    toast('You do not have permission to delete packages.', 'error');
+    return;
+  }
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
   confirmDelete(`Delete package "${p.name}"?`, async () => {
@@ -515,6 +520,10 @@ function deletePackage(id) {
 
 /* ==================== DUPLICATE ==================== */
 function duplicatePackage(id) {
+  if (typeof canDo === 'function' && !canDo('canEditPackage')) {
+    toast('You do not have permission to duplicate packages.', 'error');
+    return;
+  }
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
   if (!confirm(`Duplicate "${p.name}"?`)) return;
@@ -569,6 +578,9 @@ function getPackageVendorPaymentSummary(packageId) {
 async function viewPackage(id) {
   const p = STORE.packages.find(x => x.id === id);
   if (!p) return;
+  const canEdit = typeof canDo !== 'function' || canDo('canEditPackage');
+  const canDelete = typeof canDo !== 'function' || canDo('canDeletePackage');
+  const canRecordPayment = typeof canDo !== 'function' || canDo('canAddPayment');
   currentViewPackageId = id;
   const paymentCustomer = STORE.customers.find(customer =>
     String(customer.id) === String(p.customerId)
@@ -1042,14 +1054,14 @@ async function viewPackage(id) {
       </div>
       <div class="modal-foot">
         <div class="left-actions">
-          <button class="btn btn-secondary btn-sm" onclick="toggleAdminCost()" id="toggleAdminBtn">👁️ Show Admin View</button>
-          <button class="btn btn-danger" onclick="deletePackageFromView()">🗑️ Delete</button>
+          ${isAdmin() ? '<button class="btn btn-secondary btn-sm" onclick="toggleAdminCost()" id="toggleAdminBtn">👁️ Show Admin View</button>' : ''}
+          ${canDelete ? '<button class="btn btn-danger" onclick="deletePackageFromView()">🗑️ Delete</button>' : ''}
         </div>
         <div class="right-actions">
-          ${paymentCustomer ? `<button class="btn btn-secondary" onclick="openPaymentModal('customer', ${Number(paymentCustomer.id)}, ${Number(p.id)})">💰 Record Collection</button>` : ''}
+          ${paymentCustomer && canRecordPayment ? `<button class="btn btn-secondary" onclick="openPaymentModal('customer', ${Number(paymentCustomer.id)}, ${Number(p.id)})">💰 Record Collection</button>` : ''}
           <button class="btn btn-secondary" onclick="sharePackageWhatsApp(${p.id})">📱 WhatsApp</button>
           <button class="btn btn-green" onclick="printQuotation(${p.id})">🖨️ Quotation</button>
-          <button class="btn btn-primary" onclick="this.closest('.modal-bg').remove(); editPackage(${p.id})">✏️ Edit</button>
+          ${canEdit ? `<button class="btn btn-primary" onclick="this.closest('.modal-bg').remove(); editPackage(${p.id})">✏️ Edit</button>` : ''}
         </div>
       </div>
     </div>
@@ -1082,6 +1094,10 @@ function jumpToPackageSection(id) {
 }
 
 function toggleAdminCost() {
+  if (!isAdmin()) {
+    toast('Admin view is only available to admins.', 'error');
+    return;
+  }
   const sec = $('adminCostSection');
   const btn = $('toggleAdminBtn');
   if (!sec) return;
@@ -1092,6 +1108,10 @@ function toggleAdminCost() {
 
 /* ==================== DELETE FROM VIEW ==================== */
 function deletePackageFromView() {
+  if (typeof canDo === 'function' && !canDo('canDeletePackage')) {
+    toast('You do not have permission to delete packages.', 'error');
+    return;
+  }
   if (!currentViewPackageId) return;
   const id = currentViewPackageId;
   document.querySelectorAll('#modalsContainer .modal-bg').forEach(m => m.remove());

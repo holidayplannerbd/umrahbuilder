@@ -32,6 +32,15 @@ async function init() {
         return [];
       }
     };
+    const getForPackageBuilder = async (storeName) => {
+      if (role !== 'admin' && role !== 'staff') return [];
+      try {
+        return await dbGetAll(storeName);
+      } catch (e) {
+        console.warn(`Could not load ${storeName}:`, e);
+        return [];
+      }
+    };
     const getForAdminAndAccountant = async (storeName) => {
       if (role !== 'admin' && role !== 'accountant') return [];
       try {
@@ -41,22 +50,41 @@ async function init() {
         return [];
       }
     };
+    const getForPackageBuilderAndAccounts = async (storeName) => {
+      if (role !== 'admin' && role !== 'accountant' && role !== 'staff') return [];
+      try {
+        return await dbGetAll(storeName);
+      } catch (e) {
+        console.warn(`Could not load ${storeName}:`, e);
+        return [];
+      }
+    };
+    const getDailyLeadEntries = async () => {
+      if (role === 'admin') return getForAdmin(STORES.dailyLeadEntries);
+      if (role !== 'staff') return [];
+      try {
+        return await dbGetDailyLeadEntriesForUser(window.firebaseAuth?.currentUser?.uid);
+      } catch (e) {
+        console.warn('Could not load the current user daily lead entries:', e);
+        return [];
+      }
+    };
 
     const [mk, md, vh, f, t, v, z, sv, p, c, vend, pay, fu, dle] = await Promise.all([
-      getForAdmin(STORES.makkahHotels),
-      getForAdmin(STORES.madinahHotels),
-      getForAdmin(STORES.vacationHotels),
-      getForAdmin(STORES.flights),
-      getForAdmin(STORES.transports),
-      getForAdmin(STORES.visas),
-      getForAdmin(STORES.ziyarah),
-      getForAdmin(STORES.services),
+      getForPackageBuilder(STORES.makkahHotels),
+      getForPackageBuilder(STORES.madinahHotels),
+      getForPackageBuilder(STORES.vacationHotels),
+      getForPackageBuilder(STORES.flights),
+      getForPackageBuilder(STORES.transports),
+      getForPackageBuilder(STORES.visas),
+      getForPackageBuilder(STORES.ziyarah),
+      getForPackageBuilder(STORES.services),
       dbGetAll(STORES.packages),
       getForAdminAndAccountant(STORES.customers),
-      getForAdminAndAccountant(STORES.vendors),
+      getForPackageBuilderAndAccounts(STORES.vendors),
       getForAdminAndAccountant(STORES.payments),
       getForAdmin(STORES.followups),
-      getForAdmin(STORES.dailyLeadEntries)
+      getDailyLeadEntries()
     ]);
 
     STORE.makkahHotels = mk; STORE.madinahHotels = md; STORE.vacationHotels = vh; STORE.flights = f;
@@ -149,16 +177,10 @@ async function runMigration() {
     const myUid = user.uid;
     const profile = await dbGetUserProfile() || {};
     const myName = profile.name || user.displayName || user.email || 'User';
-    const confirmMsg = `⚠️ Migration চালাবেন?\n\n👤 User: ${myName}\n📧 Email: ${user.email}\n🔑 UID: ${myUid}\n\nএই ইউজারের নামে সব পুরনো প্যাকেজ ও কাস্টমার যুক্ত হবে।\n\nContinue?`;
+    const confirmMsg = `⚠️ Migration চালাবেন?\n\n👤 User: ${myName}\n📧 Email: ${user.email}\n🔑 UID: ${myUid}\n\nএই ইউজারের নামে শুধু পুরনো কাস্টমার যুক্ত হবে। প্যাকেজের মালিকানা ও sales credit পরিবর্তন হবে না।\n\nContinue?`;
     if (!confirm(confirmMsg)) return;
 
     if (typeof showLoading === 'function') showLoading('Migrating data...');
-
-    let pkgCount = 0;
-    for (const pkg of STORE.packages) {
-      if (!pkg.userId) { pkg.userId = myUid; await dbSave(STORES.packages, pkg); pkgCount++; }
-    }
-    STORE.packages = await dbGetAll(STORES.packages);
 
     let custCount = 0;
     for (const cust of STORE.customers) {
@@ -167,7 +189,7 @@ async function runMigration() {
     STORE.customers = await dbGetAll(STORES.customers);
 
     if (typeof hideLoading === 'function') hideLoading();
-    alert(`✅ Migration সফল!\n\n👤 ${myName} এর নামে:\n📦 ${pkgCount} টি প্যাকেজ\n👥 ${custCount} জন কাস্টমার`);
+    alert(`✅ Migration সফল!\n\n👤 ${myName} এর নামে:\n👥 ${custCount} জন কাস্টমার`);
 
     if (typeof renderDashboard === 'function') await renderDashboard();
     if (typeof renderPackages === 'function') renderPackages();

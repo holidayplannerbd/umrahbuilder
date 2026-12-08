@@ -80,11 +80,26 @@ async function loadTeamMembers() {
 
 /* ==================== SWITCH TAB ==================== */
 function switchFollowTab(tab) {
-  if (!isAdmin()) {
-    toast('Follow-ups is available to Owner/Admin only', 'error');
+  if (!isAdmin() && !isStaff()) {
+    toast('Follow-ups is not available for this account.', 'error');
+    return;
+  }
+  if (isStaff() && tab !== 'daily') {
+    toast('Staff accounts can use Daily Entry only.', 'error');
     return;
   }
   currentFollowTab = tab;
+  if (isStaff()) {
+    ['followTabPackage', 'followTabLead', 'followTabReport', 'followAddLeadButton',
+      'fkControlSummary', 'fkFilters', 'fkKanban', 'fkList'].forEach(id => {
+      const element = $(id);
+      if (element) element.style.display = 'none';
+    });
+    const title = document.querySelector('#page-followups .fk-header-title');
+    if (title) title.textContent = 'My Daily Entries';
+    const subtitle = $('fkHeaderSub');
+    if (subtitle) subtitle.textContent = 'Entries are assigned to your account ID.';
+  }
   const pkgTab = $('followTabPackage');
   const leadTab = $('followTabLead');
   const dailyTab = $('followTabDaily');
@@ -163,19 +178,32 @@ const DAILY_SOURCE_LABELS = {
 };
 
 function openDailyLeadEntry(editId = null) {
-  if (!isAdmin()) { toast('Only Owner/Admin can manage daily leads', 'error'); return; }
+  if (!isAdmin() && !isStaff()) { toast('You do not have permission to create daily entries.', 'error'); return; }
+  if (editId && !isAdmin()) { toast('Only an admin can edit daily entries.', 'error'); return; }
+  const entry = editId
+    ? (STORE.dailyLeadEntries || []).find(item => String(item.id) === String(editId))
+    : null;
+  if (editId && !entry) return;
+  const currentUid = window.firebaseAuth?.currentUser?.uid || '';
   const employee = $('dailyLeadEmployee');
   if (employee) {
-    employee.innerHTML = '<option value="">-- Select Employee --</option>' +
-      TEAM_MEMBERS.map(m => `<option value="${m.id}">${esc(m.name)}</option>`).join('');
+    const employeeId = entry ? entry.employeeId || '' : currentUid;
+    const teamMember = TEAM_MEMBERS.find(member => String(member.id) === String(employeeId));
+    const profile = employeeId ? window.__userProfiles?.[employeeId] : null;
+    const employeeName = teamMember?.name || profile?.name || profile?.email || 'Existing employee';
+    employee.innerHTML = employeeId
+      ? `<option value="${esc(employeeId)}">${esc(employeeName)}</option>`
+      : '<option value="">-- Unassigned legacy entry --</option>';
+    employee.value = employeeId;
+    employee.disabled = true;
+    employee.title = entry
+      ? 'Employee attribution is locked to the original entry.'
+      : 'Employee attribution is automatically set to your account.';
   }
   if (editId) {
-    const entry = (STORE.dailyLeadEntries || []).find(x => String(x.id) === String(editId));
-    if (!entry) return;
     $('dailyLeadTitle').textContent = '✏️ Edit Daily Lead Entry';
     $('dailyLeadEditId').value = entry.id;
     $('dailyLeadDate').value = entry.date || '';
-    $('dailyLeadEmployee').value = entry.employeeId || '';
     $('dailyLeadSource').value = entry.source || '';
     $('dailyLeadCampaign').value = entry.campaign || '';
     $('dailyMessenger').value = entry.messenger || 0;
@@ -191,7 +219,6 @@ function openDailyLeadEntry(editId = null) {
     $('dailyLeadTitle').textContent = '📅 Daily Lead Entry';
     $('dailyLeadEditId').value = '';
     $('dailyLeadDate').value = today();
-    $('dailyLeadEmployee').value = '';
     $('dailyLeadSource').value = '';
     $('dailyLeadCampaign').value = '';
     ['dailyMessenger','dailyWhatsapp','dailyJunk','dailyReply','dailyEngage','dailyPipeline','dailySales','dailyGroup'].forEach(id => setVal(id, '0'));
@@ -202,20 +229,35 @@ function openDailyLeadEntry(editId = null) {
 }
 
 async function saveDailyLeadEntry() {
-  if (!isAdmin()) { toast('Only Owner/Admin can save daily leads', 'error'); return; }
+  if (!isAdmin() && !isStaff()) { toast('You do not have permission to save daily entries.', 'error'); return; }
+  const editId = strVal('dailyLeadEditId');
+  if (editId && !isAdmin()) {
+    toast('Only an admin can edit daily entries.', 'error');
+    return;
+  }
+  const previous = editId
+    ? (STORE.dailyLeadEntries || []).find(item => String(item.id) === String(editId))
+    : null;
+  if (editId && !previous) {
+    toast('The daily entry being edited could not be found.', 'error');
+    return;
+  }
+  const currentUid = window.firebaseAuth?.currentUser?.uid || '';
+  if (!currentUid) {
+    toast('Sign in before saving a daily entry.', 'error');
+    return;
+  }
   const date = strVal('dailyLeadDate');
-  const employeeId = strVal('dailyLeadEmployee');
+  const employeeId = previous ? previous.employeeId || '' : currentUid;
   const source = strVal('dailyLeadSource');
   let err = false;
   if (!date) { setError('dailyLeadDate', 'Date required'); err = true; }
-  if (!employeeId) { setError('dailyLeadEmployee', 'Employee required'); err = true; }
   if (!source) { setError('dailyLeadSource', 'Source required'); err = true; }
   if (err) return;
 
-  const editId = strVal('dailyLeadEditId');
   const number = id => Math.max(0, parseInt(strVal(id)) || 0);
   const data = {
-    id: editId || ('dle_' + Date.now()),
+    id: previous?.id || ('dle_' + Date.now()),
     date,
     employeeId,
     source,
@@ -229,15 +271,17 @@ async function saveDailyLeadEntry() {
     sales: number('dailySales'),
     group: number('dailyGroup'),
     note: strVal('dailyLeadNote'),
-    createdBy: window.firebaseAuth?.currentUser?.uid || null,
-    createdAt: editId ? ((STORE.dailyLeadEntries || []).find(x => String(x.id) === String(editId))?.createdAt || Date.now()) : Date.now(),
+    createdBy: previous ? previous.createdBy ?? null : currentUid,
+    createdAt: previous?.createdAt || Date.now(),
     updatedAt: Date.now()
   };
 
   showLoading('Saving daily entry...');
   try {
     await dbSave(STORES.dailyLeadEntries, data);
-    STORE.dailyLeadEntries = await dbGetAll(STORES.dailyLeadEntries);
+    STORE.dailyLeadEntries = isAdmin()
+      ? await dbGetAll(STORES.dailyLeadEntries)
+      : await dbGetDailyLeadEntriesForUser(currentUid);
     hideLoading();
     closeModal('dailyLeadModal');
     renderDailyLeadEntries();
@@ -262,10 +306,13 @@ async function deleteDailyLeadEntry(id) {
 }
 
 async function refreshDailyLeadEntries() {
+  if (!isAdmin() && !isStaff()) return;
   showLoading('Refreshing daily entries...');
   try {
     if (typeof collectionCache !== 'undefined') collectionCache.delete(STORES.dailyLeadEntries);
-    STORE.dailyLeadEntries = await dbGetAll(STORES.dailyLeadEntries);
+    STORE.dailyLeadEntries = isAdmin()
+      ? await dbGetAll(STORES.dailyLeadEntries)
+      : await dbGetDailyLeadEntriesForUser(window.firebaseAuth?.currentUser?.uid);
     renderDailyLeadEntries();
     hideLoading();
     toast('✅ Daily entries refreshed');
@@ -287,12 +334,13 @@ function renderDailyLeadEntries() {
     ['messenger','whatsapp','junk','reply','engage','salesPipeline','sales','group'].forEach(k => s[k] += Number(e[k] || 0));
     return s;
   }, { messenger:0, whatsapp:0, junk:0, reply:0, engage:0, salesPipeline:0, sales:0, group:0 });
+  const actionHeader = isAdmin() ? '<th>Actions</th>' : '';
 
   el.innerHTML = `
     <div class="fk-daily-toolbar">
       <div>
-        <h3>Daily CRM Lead Entry</h3>
-        <p>Source-wise incoming leads and daily sales activity</p>
+        <h3>${isStaff() ? 'My Daily CRM Lead Entries' : 'Daily CRM Lead Entry'}</h3>
+        <p>${isStaff() ? 'Your entries are assigned to your account and cannot be reassigned.' : 'Source-wise incoming leads and daily sales activity'}</p>
       </div>
       <div style="display:flex;gap:8px">
         <button class="btn btn-secondary btn-sm" onclick="refreshDailyLeadEntries()">↻ Refresh</button>
@@ -313,7 +361,7 @@ function renderDailyLeadEntries() {
     </div>
     <div class="fk-daily-table-wrap">
       <table class="fk-daily-table">
-        <thead><tr><th>Date</th><th>Employee</th><th>Source</th><th>Messenger</th><th>WhatsApp</th><th>Junk</th><th>Reply</th><th>Engage</th><th>Pipeline</th><th>Sales</th><th>Group</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Date</th><th>Employee</th><th>Source</th><th>Messenger</th><th>WhatsApp</th><th>Junk</th><th>Reply</th><th>Engage</th><th>Pipeline</th><th>Sales</th><th>Group</th>${actionHeader}</tr></thead>
         <tbody>${entries.length ? entries.map(e => `
           <tr>
             <td>${esc(e.date || '—')}</td>
@@ -322,8 +370,8 @@ function renderDailyLeadEntries() {
             <td>${Number(e.messenger || 0)}</td><td>${Number(e.whatsapp || 0)}</td><td>${Number(e.junk || 0)}</td>
             <td>${Number(e.reply || 0)}</td><td>${Number(e.engage || 0)}</td><td>${Number(e.salesPipeline || 0)}</td>
             <td><b style="color:var(--green)">${Number(e.sales || 0)}</b></td><td>${Number(e.group || 0)}</td>
-            <td><button class="fk-mini-btn blue" onclick="openDailyLeadEntry('${esc(String(e.id))}')">✏️</button><button class="fk-mini-btn danger" onclick="deleteDailyLeadEntry('${esc(String(e.id))}')">🗑️</button></td>
-          </tr>`).join('') : '<tr><td colspan="12" class="fk-daily-empty">No daily entries yet</td></tr>'}</tbody>
+            ${isAdmin() ? `<td><button class="fk-mini-btn blue" onclick="openDailyLeadEntry('${esc(String(e.id))}')">✏️</button><button class="fk-mini-btn danger" onclick="deleteDailyLeadEntry('${esc(String(e.id))}')">🗑️</button></td>` : ''}
+          </tr>`).join('') : `<tr><td colspan="${isAdmin() ? 12 : 11}" class="fk-daily-empty">No daily entries yet</td></tr>`}</tbody>
       </table>
     </div>`;
 }
@@ -983,7 +1031,7 @@ function getAssignedName(uid) {
   const m = TEAM_MEMBERS.find(x => String(x.id) === String(uid));
   const profile = window.__userProfiles?.[uid];
   if (String(profile?.role || '').toLowerCase() === 'accountant') return 'Assignment required';
-  return m?.name || 'Assignment required';
+  return m?.name || profile?.name || profile?.email || 'Assignment required';
 }
 
 function getAssignedPhoto(uid) {
@@ -1516,6 +1564,10 @@ function renderControlSummary() {
 
 /* ==================== MAIN RENDER ==================== */
 function renderFollowups() {
+  if (isStaff()) {
+    switchFollowTab('daily');
+    return;
+  }
   if (currentFollowTab === 'package') {
     renderPackageFollowTab();
     return;

@@ -68,9 +68,9 @@ async function nav(page, el) {
   /* ⭐ STRICT Role Check */
   const userRole = (window.currentUserRole || 'admin').toLowerCase();
 
-  /* Owner/Admin only: CRM follow-ups and performance */
-  if (!['admin'].includes(userRole) && ['followups', 'performance'].includes(page)) {
-    if (typeof toast === 'function') toast('❌ Follow-ups এবং Performance Owner/Admin only', 'error');
+  /* Staff may open Follow-ups for their Daily Entry tab only. */
+  if (!['admin', 'staff'].includes(userRole) && ['followups', 'performance'].includes(page)) {
+    if (typeof toast === 'function') toast('❌ এই page-এ access নেই', 'error');
     return;
   }
 
@@ -85,9 +85,9 @@ async function nav(page, el) {
     }
   }
 
-  /* Staff may open Settings for account security only. */
+  /* Staff can use package creation, their Daily Entry, and permitted pages only. */
   if (userRole === 'staff') {
-    const allowedPages = ['documents', 'reports', 'settings'];
+    const allowedPages = ['packages', 'followups', 'documents', 'reports', 'settings'];
     if (!allowedPages.includes(page)) {
       if (typeof toast === 'function') {
         toast('❌ আপনি এই page এ access পাননি', 'error');
@@ -140,7 +140,7 @@ async function nav(page, el) {
   if (page === 'dashboard') renderDashboard();
   if (page === 'analytics') renderAnalytics();
   if (page === 'packages') renderPackages();
-  if (page === 'followups') switchFollowTab('lead');
+  if (page === 'followups') switchFollowTab(isStaff() ? 'daily' : 'lead');
   if (page === 'makkah') renderHotelsTable('makkah');
   if (page === 'madinah') renderHotelsTable('madinah');
   if (page === 'vacationHotels') renderVacationHotelsTable();

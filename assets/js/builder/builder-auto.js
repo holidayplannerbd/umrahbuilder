@@ -340,7 +340,7 @@ function syncAutoHotelSearch(city) {
 }
 
 function openAutoPackageModal() {
-  if (!isAdmin()) {
+  if (!canDo('canCreatePackage')) {
     toast('❌ আপনি Package create করতে পারবেন না', 'error');
     return;
   }
@@ -538,8 +538,8 @@ function getAutoPackageStepError(step) {
   if (step === 1 && !$('autoCustomerName').value.trim()) {
     return 'Package save করতে Customer Name দিন।';
   }
-  if (step === 1 && !strVal('autoSalesOwner')) {
-    return 'Select a sales owner before continuing.';
+  if (step === 1 && !window.firebaseAuth?.currentUser?.uid) {
+    return 'Sign in before creating a package.';
   }
 
   if (step === 2) {

@@ -63,6 +63,19 @@ async function dbGetRecent(storeName, maxRecords = 100) {
   return arr;
 }
 
+async function dbGetDailyLeadEntriesForUser(userId) {
+  if (!db) throw new Error('DB not ready');
+  if (!userId) return [];
+  const { collection, getDocs, query, where } = window.firebaseFns;
+  const snapshot = await getDocs(query(
+    collection(db, STORES.dailyLeadEntries),
+    where('createdBy', '==', String(userId))
+  ));
+  const arr = [];
+  snapshot.forEach(doc => arr.push({ ...doc.data(), id: doc.data().id || doc.id }));
+  return arr;
+}
+
 /* ==================== DELETE ==================== */
 async function dbDelete(storeName, id) {
   if (!db) throw new Error('DB not ready');

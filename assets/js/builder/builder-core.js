@@ -161,7 +161,14 @@ function restoreBuilderDraft() {
     clearBuilderDraft();
     return false;
   }
-  populateSalesOwnerSelect('pkgSalesOwner', draft.fields.pkgSalesOwner || '');
+  const existingPackage = editingPackageId
+    ? STORE.packages.find(packageItem => String(packageItem.id) === String(editingPackageId))
+    : null;
+  populateSalesOwnerSelect(
+    'pkgSalesOwner',
+    existingPackage ? existingPackage.salesOwnerId || existingPackage.userId || '' : '',
+    Boolean(existingPackage)
+  );
 
   makkahItems = draft.arrays.makkahItems || [];
   madinahItems = draft.arrays.madinahItems || [];
@@ -197,6 +204,7 @@ function restoreBuilderDraft() {
   ));
 
   Object.entries(draft.fields).forEach(([id, value]) => {
+    if (id === 'pkgSalesOwner') return;
     const field = $(id);
     if (!field || field.type === 'file') return;
     if (field.type === 'checkbox') field.checked = value === true;
@@ -244,7 +252,7 @@ function setupBuilderStepper() {
 
 /* ==================== OPEN BUILDER ==================== */
 async function openBuilder() {
-  if (!isAdmin()) {
+  if (!canDo('canCreatePackage')) {
     if (typeof toast === 'function') { toast('❌ আপনি Package create করতে পারবেন না', 'error'); }
     return;
   }
@@ -366,7 +374,7 @@ async function editPackage(id) {
   setVal('pkgRefNo', p.refNo || '');
   setVal('pkgType', p.type || 'Standard');
   setVal('pkgStatus', p.status || 'Draft');
-  populateSalesOwnerSelect('pkgSalesOwner', p.salesOwnerId || p.userId || '');
+  populateSalesOwnerSelect('pkgSalesOwner', p.salesOwnerId || p.userId || '', true);
   setVal('pkgCheckIn', p.checkIn || p.start || '');
   setVal('pkgCheckOut', p.checkOut || p.end || '');
   setVal('pkgNights', (p.nights || 0) + ' Nights / ' + (p.days || 0) + ' Days');
@@ -508,7 +516,8 @@ async function editPackage(id) {
 
 /* ==================== SAVE PACKAGE ==================== */
 async function savePackage() {
-  if (!isAdmin()) {
+  const isEditing = Boolean(editingPackageId);
+  if (!canDo(isEditing ? 'canEditPackage' : 'canCreatePackage')) {
     if (typeof toast === 'function') { toast('❌ আপনি Package save করতে পারবেন না', 'error'); }
     return false;
   }
@@ -521,11 +530,24 @@ async function savePackage() {
   const custPassportExpiry = strVal('pkgCustomerPassportExpiry');
   const custEmail = strVal('pkgCustomerEmail');
   const custNationality = strVal('pkgCustomerNationality', 'Bangladeshi');
-  const salesOwnerId = strVal('pkgSalesOwner');
+  const currentUid = window.firebaseAuth?.currentUser?.uid || '';
+  if (!currentUid) {
+    toast('Sign in before saving a package.', 'error');
+    return false;
+  }
+  const previous = editingPackageId
+    ? STORE.packages.find(packageItem => String(packageItem.id) === String(editingPackageId))
+    : null;
+  if (editingPackageId && !previous) {
+    toast('The package being edited could not be found.', 'error');
+    return false;
+  }
+  const salesOwnerId = previous
+    ? previous.salesOwnerId || previous.userId || ''
+    : currentUid;
 
   let hasError = false;
   if (!custName) { setError('pkgCustomerName', 'Customer name required'); hasError = true; }
-  if (!salesOwnerId) { setError('pkgSalesOwner', 'Select a sales owner'); hasError = true; }
 
   const ci = strVal('pkgCheckIn');
   const co = strVal('pkgCheckOut');
@@ -542,8 +564,6 @@ async function savePackage() {
 
   showLoading('Saving package...');
   try {
-    const currentUid = window.firebaseAuth?.currentUser?.uid || null;
-
     let customerId = null;
     if (custName) {
       let existing = custPhone ? STORE.customers.find(c => String(c.phone || '') === String(custPhone)) : null;
@@ -551,17 +571,19 @@ async function savePackage() {
 
       if (existing) {
         customerId = existing.id;
-        await dbSave(STORES.customers, { ...existing, customerName: custName, phone: custPhone, passport: custPassport, passportExpiry: custPassportExpiry || existing.passportExpiry || '', email: custEmail, nationality: custNationality, userId: existing.userId || currentUid, updatedAt: Date.now() });
+        if (isAdmin()) {
+          await dbSave(STORES.customers, { ...existing, customerName: custName, phone: custPhone, passport: custPassport, passportExpiry: custPassportExpiry || existing.passportExpiry || '', email: custEmail, nationality: custNationality, userId: existing.userId || currentUid, updatedAt: Date.now() });
+        }
       } else {
         customerId = Date.now();
-        await dbSave(STORES.customers, { id: customerId, customerName: custName, phone: custPhone, passport: custPassport, passportExpiry: custPassportExpiry, email: custEmail, nationality: custNationality, userId: currentUid, payments: [], createdAt: Date.now() });
+        const newCustomer = { id: customerId, customerName: custName, phone: custPhone, passport: custPassport, passportExpiry: custPassportExpiry, email: custEmail, nationality: custNationality, userId: currentUid, payments: [], createdAt: Date.now() };
+        await dbSave(STORES.customers, newCustomer);
+        if (!isAdmin()) STORE.customers.push(newCustomer);
       }
-      STORE.customers = await dbGetAll(STORES.customers);
+      if (isAdmin()) STORE.customers = await dbGetAll(STORES.customers);
     }
 
     const t = calculatePackageTotals();
-    const previous = editingPackageId ? STORE.packages.find(p => p.id === editingPackageId) : null;
-
     const nightsStr = strVal('pkgNights', '0');
     const nightsMatch = nightsStr.match(/(\d+)/);
     const nights = nightsMatch ? parseInt(nightsMatch[1]) : 0;
@@ -592,7 +614,7 @@ async function savePackage() {
     const packageStatus = strVal('pkgStatus', 'Draft');
     const followupDate = strVal('pkgFollowupDate') || (packageStatus === 'Follow-up' ? today() : '');
     const data = {
-      ...(previous || {}), id: editingPackageId || Date.now(), userId: previous?.userId || currentUid, salesOwnerId, statusHistory: buildPackageStatusHistory(previous, packageStatus), refNo, name, type: strVal('pkgType', 'Standard'), status: packageStatus, checkIn: ci, checkOut: co, start: ci, end: co, nights, days, duration: nights + 'N / ' + days + 'D', validUntil: strVal('pkgValidUntil'), followupDate, reference: strVal('pkgReference'), paxAdult: t.paxAdult, paxChild: t.paxChild, paxInfant: t.paxInfant, roomSharing: strVal('roomSharing', 'double'), roomCount: intVal('roomCount', 1), childWithBed: intVal('childWithBed', 0), childNoBed: intVal('childNoBed', 0), customerId, customerName: custName, customerPhone: custPhone, customerPassport: custPassport, customerPassportExpiry: custPassportExpiry, customerEmail: custEmail, customerNationality: custNationality, specialRequest: strVal('pkgSpecialRequest'), cancellationPolicy: strVal('pkgCancellationPolicy'), notes: strVal('pkgNotes'),
+      ...(previous || {}), id: editingPackageId || Date.now(), userId: previous ? previous.userId || '' : currentUid, salesOwnerId, statusHistory: buildPackageStatusHistory(previous, packageStatus), refNo, name, type: strVal('pkgType', 'Standard'), status: packageStatus, checkIn: ci, checkOut: co, start: ci, end: co, nights, days, duration: nights + 'N / ' + days + 'D', validUntil: strVal('pkgValidUntil'), followupDate, reference: strVal('pkgReference'), paxAdult: t.paxAdult, paxChild: t.paxChild, paxInfant: t.paxInfant, roomSharing: strVal('roomSharing', 'double'), roomCount: intVal('roomCount', 1), childWithBed: intVal('childWithBed', 0), childNoBed: intVal('childNoBed', 0), customerId, customerName: custName, customerPhone: custPhone, customerPassport: custPassport, customerPassportExpiry: custPassportExpiry, customerEmail: custEmail, customerNationality: custNationality, specialRequest: strVal('pkgSpecialRequest'), cancellationPolicy: strVal('pkgCancellationPolicy'), notes: strVal('pkgNotes'),
       itinerary: cappedItin, itineraryRouteOrder, hotelStayOrder: [...hotelStayOrder], inclusions: JSON.parse(JSON.stringify(dedupeTextItems(inclusionsItems))), exclusions: JSON.parse(JSON.stringify(dedupeTextItems(exclusionsItems))), importantNotes: JSON.parse(JSON.stringify(dedupeTextItems(importantNotesItems))), paymentTerms: JSON.parse(JSON.stringify(dedupeTextItems(paymentTermsItems))), cancellationPolicyItems: JSON.parse(JSON.stringify(dedupeTextItems(cancellationPolicyItems))),
       ziyarahTransport: JSON.parse(JSON.stringify(ziyarahTransportItems)), makkahHotels: JSON.parse(JSON.stringify(makkahItems)), madinahHotels: JSON.parse(JSON.stringify(madinahItems)), flights: JSON.parse(JSON.stringify(flightItems)), transports: JSON.parse(JSON.stringify(transportItems)), visas: JSON.parse(JSON.stringify(visaItems)), services: JSON.parse(JSON.stringify(serviceItems)),
       hotelCost: t.hotelCost, flightCost: t.flightCost, transportCost: t.transportCost, visaCost: t.visaCost, serviceCost: t.serviceCost, ziyarahTransportCost: t.ziyarahTransportCost, subTotal: t.subTotal,

@@ -132,7 +132,7 @@ function setVal(id, value) {
   if (el) el.value = value ?? '';
 }
 
-function populateSalesOwnerSelect(selectId, selectedId = '') {
+function populateSalesOwnerSelect(selectId, selectedId = '', preserveExisting = false) {
   const select = $(selectId);
   if (!select) return;
 
@@ -160,10 +160,12 @@ function populateSalesOwnerSelect(selectId, selectedId = '') {
     });
   }
 
-  const selected = String(selectedId || currentUser?.uid || '').trim();
+  const selected = preserveExisting
+    ? String(selectedId || '').trim()
+    : String(currentUser?.uid || '').trim();
   if (selected && !users.has(selected)) {
     const profile = window.__userProfiles?.[selected];
-    addUser({
+    users.set(selected, {
       uid: selected,
       name: String(profile?.name || profile?.email || window.__uidNameMap?.[selected] || 'Existing team member').trim(),
       role: String(profile?.role || '').trim().toLowerCase()
@@ -186,6 +188,10 @@ function populateSalesOwnerSelect(selectId, selectedId = '') {
     });
 
   select.value = selected;
+  select.disabled = true;
+  select.title = preserveExisting
+    ? 'Sales owner is locked to the original package attribution.'
+    : 'Sales owner is automatically set to your account.';
 }
 
 function buildPackageStatusHistory(previous, status) {

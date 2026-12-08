@@ -75,7 +75,9 @@ Dashboard-এর **Quick Start** বা **Packages** page থেকে প্র
 - **Create Package / New Package:** সম্পূর্ণ builder—প্রতিটি item ও pricing নিজে নিয়ন্ত্রণ করতে চাইলে।
 - **Create Vacation Package:** একাধিক শহর, hotel stay এবং installment-সহ vacation package।
 
-সব package action Admin-এর জন্য। Accountant ও Staff package তৈরি/edit/delete করতে পারেন না।
+Admin ও Staff নতুন package তৈরি করতে পারেন; নতুন package-এর Sales Owner তৈরি করা account-এর ID হবে। Staff package edit/delete করতে পারবেন না—এগুলো Admin-এর কাজ। Accountant package তৈরি করতে পারবেন না।
+
+Package-এর **Sales Owner** নতুন package তৈরির সময় লগ-ইন করা account ID থেকে স্বয়ংক্রিয়ভাবে সেট হয়; এটি পরে বদলানো যায় না। **Daily Entry**-তে Staff নিজের account-এ entry তৈরি করতে ও নিজের entry দেখতে পারবেন; Admin সব entry manage করতে পারবেন। Employee/creator attribution edit-এর সময় অপরিবর্তিত থাকে। ফলে নাম/selector পাল্টে অন্য account-এর sales credit নেওয়া যাবে না। আগের package ও Daily Entry-র attribution যেমন ছিল তেমনই থাকবে—কোনো historical credit স্বয়ংক্রিয়ভাবে বদলাবে না।
 
 #### A. Umrah Auto Create
 
@@ -236,11 +238,13 @@ Restore কেবল Admin-এর জন্য। `.json` বা `.json.gz` back
 
 Replace-এ audit history immutable হওয়ায় পুরোনো/current audit log মুছে যায় না। Login credentials ও staff access profiles কোনো restore mode-এই restore হয় না। পুরোনো business-only backup শুধু Merge করা যায়; full replace করা যায় না।
 
+Package বা Daily Entry অন্য account-এর ID-তে attributed থাকলে এই client-side restore দিয়ে সেগুলো নতুন করে তৈরি করা যাবে না। Attribution lock-এর কারণে এমন backup restore শুরু হওয়ার আগেই থেমে যাবে, যাতে Replace-এ বর্তমান data মুছে না যায়। এসব record restore করতে trusted server-side restore প্রয়োজন।
+
 ## ৭. User role ও কার কী access
 
 - **Admin:** সব page, package create/edit/delete, master data/settings, staff management, follow-up/performance, accounts এবং backup/restore।
 - **Accountant:** Accounts, Analytics, Reports, Tasks, Documents এবং Settings-এর Account Security। Customer collection, refund ও vendor payment record করতে পারেন; package, follow-up, staff বা সাধারণ company settings manage করতে পারেন না।
-- **Staff:** Reports, Documents এবং Settings-এর Account Security। Document upload করতে পারেন; package/payment/accounts, follow-up, performance বা staff management access নেই।
+- **Staff:** Packages page থেকে নতুন package তৈরি করতে পারেন, কিন্তু package edit/delete করতে পারেন না। Follow-ups-এর Daily Entry tab-এ নিজের entry যোগ ও দেখতে পারেন; অন্যদের entry, lead, report বা performance manage করতে পারেন না। Reports, Documents এবং Settings-এর Account Security-ও ব্যবহার করতে পারেন; document upload করতে পারেন।
 
 কোনো button না দেখালে role অনুযায়ী permission আছে কি না Admin-কে জিজ্ঞেস করুন। Access না থাকলে অন্য user-এর login ব্যবহার না করে Admin-এর কাছে প্রয়োজনীয় permission চান।
 
