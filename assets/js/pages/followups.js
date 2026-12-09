@@ -364,7 +364,7 @@ function renderDailyLeadEntries() {
         <thead><tr><th>Date</th><th>Employee</th><th>Source</th><th>Messenger</th><th>WhatsApp</th><th>Junk</th><th>Reply</th><th>Engage</th><th>Pipeline</th><th>Sales</th><th>Group</th>${actionHeader}</tr></thead>
         <tbody>${entries.length ? entries.map(e => `
           <tr>
-            <td>${esc(e.date || '—')}</td>
+            <td>${esc(formatDailyLeadDate(e.date) || '—')}</td>
             <td><b>${esc(getAssignedName(e.employeeId))}</b></td>
             <td><span class="fk-source-chip">${esc(DAILY_SOURCE_LABELS[e.source] || e.source || '—')}</span></td>
             <td>${Number(e.messenger || 0)}</td><td>${Number(e.whatsapp || 0)}</td><td>${Number(e.junk || 0)}</td>
@@ -374,6 +374,12 @@ function renderDailyLeadEntries() {
           </tr>`).join('') : `<tr><td colspan="${isAdmin() ? 12 : 11}" class="fk-daily-empty">No daily entries yet</td></tr>`}</tbody>
       </table>
     </div>`;
+}
+
+function formatDailyLeadDate(value) {
+  const raw = String(value || '');
+  const match = raw.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : raw;
 }
 
 function openLeadReport() {
