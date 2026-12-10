@@ -455,7 +455,7 @@ async function printQuotation(id) {
 
   const paymentTermsHtml = paymentTerms.length ? `
     <div class="pdf-breakable" style="margin-top:14px;padding:14px;background:#eff6ff;border:1px solid #93c5fd;border-radius:10px">
-      <div style="font-size:12px;font-weight:900;color:#1e40af;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid #3b82f6;text-transform:uppercase;letter-spacing:1px">💳 Payment Terms</div>
+      <div style="font-size:12px;font-weight:900;color:#1e40af;margin-bottom:10px;padding-bottom:6px;border-bottom:2px solid #3b82f6;text-transform:uppercase;letter-spacing:1px">💳 ${p.packageKind === 'vacation' ? 'Payment Policy' : 'Payment Terms'}</div>
       <ul style="list-style:none;padding:0;margin:0">
         ${paymentTerms.map(x => `<li style="padding:3px 0 3px 16px;position:relative;font-size:11px;color:#1e3a8a;line-height:1.7"><span style="position:absolute;left:0;color:#3b82f6;font-weight:800">✓</span>${esc(x.text)}</li>`).join('')}
       </ul>
@@ -558,7 +558,10 @@ async function printQuotation(id) {
                 return `<div class="itinerary-day pdf-breakable" style="margin-bottom:14px">
                   <div style="display:flex;align-items:center;border:1px solid #e8e8ec;border-radius:6px;overflow:hidden;margin-bottom:10px">
                     <div style="background:#f97316;color:#fff;font-size:11px;font-weight:800;padding:8px 14px;white-space:nowrap;flex-shrink:0">Day ${it.day}</div>
-                    <div style="flex:1;background:#f4f4f5;padding:8px 14px;font-size:11.5px;font-weight:800;color:#18181b;letter-spacing:-.1px">${esc(it.title) || ''}</div>
+                    <div style="flex:1;background:#f4f4f5;padding:8px 14px;color:#18181b">
+                      <div style="font-size:11.5px;font-weight:800;letter-spacing:-.1px">${esc(it.title) || ''}</div>
+                      ${p.packageKind === 'vacation' && (it.date || it.city) ? `<div style="margin-top:3px;font-size:9.5px;font-weight:600;color:#71717a">${[it.date, it.city].filter(Boolean).map(esc).join(' · ')}</div>` : ''}
+                    </div>
                   </div>
                   <div style="padding-left:2px">
                     ${sections.length ? sections.map(sec => {

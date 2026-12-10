@@ -2453,7 +2453,8 @@ body.dark .loading-overlay {
   border-color: var(--border-2);
 }
 
-.editable-item input {
+.editable-item input,
+.editable-item textarea {
   flex: 1;
   padding: 8px 12px;
   border: 1px solid transparent;
@@ -2466,8 +2467,10 @@ body.dark .loading-overlay {
   font-weight: 500;
   transition: all .15s;
 }
+.editable-item textarea { min-height: 42px; resize: vertical; }
 
-.editable-item input:focus {
+.editable-item input:focus,
+.editable-item textarea:focus {
   border-color: var(--primary);
   background: var(--card);
   box-shadow: 0 0 0 3px rgba(249,115,22,.08);

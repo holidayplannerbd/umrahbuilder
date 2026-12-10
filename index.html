@@ -398,6 +398,7 @@
             <div class="search-global" style="width:220px"><input type="text" placeholder="Search..." aria-label="Search packages" oninput="searchPackages(this.value)"></div>
             <button class="btn btn-secondary btn-sm" onclick="openAutoPackageModal()">⚡ Umrah Auto Create</button>
             <button class="btn btn-secondary btn-sm" onclick="openVacationPackageModal()">🏖️ Create Vacation Package</button>
+            <button class="btn btn-ghost btn-sm" onclick="openVacationCatalogModal()">🏝️ Holiday Catalog</button>
             <button class="btn btn-primary btn-sm" onclick="openBuilder()">✨ Create Package</button>
           </div>
         </div>
@@ -1400,6 +1401,8 @@ Cancellation within 24 hours: No refund</textarea></div>
     <div class="modal-body">
       <p class="auto-package-intro">একাধিক city stop, প্রতিটি hotel-এর আলাদা date/room/rate, flight, add-ons, installment schedule ও quotation terms দিয়ে package বানান। Vendor cost payable ledger-এ যাবে; collection payment ledger-এ থাকবে। Hotel overlap warning শুধু advisory—চূড়ান্ত availability vendor-এর সঙ্গে নিশ্চিত করুন।</p>
       <input id="vacationPackageEditId" type="hidden">
+      <input id="vacationTemplateSourceId" type="hidden">
+      <input id="vacationTemplateSourceTier" type="hidden">
       <div class="section">
         <div class="section-header"><div class="left"><div class="num">1</div><h3>Trip & Customer</h3></div></div>
         <div class="section-body">
@@ -1416,7 +1419,7 @@ Cancellation within 24 hours: No refund</textarea></div>
             <div class="field"><label>Nationality</label><input id="vacationCustomerNationality" type="text" value="Bangladeshi"></div>
             <div class="field"><label>Adults</label><input id="vacationPaxAdult" type="number" min="1" value="2" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Children</label><input id="vacationPaxChild" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
-            <div class="field"><label>Infants</label><input id="vacationPaxInfant" type="number" min="0" value="0"></div>
+            <div class="field"><label>Infants</label><input id="vacationPaxInfant" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Internal reference</label><input id="vacationReference" type="text"></div>
             <div class="field"><label>Special request</label><input id="vacationSpecialRequest" type="text"></div>
           </div>
@@ -1429,39 +1432,174 @@ Cancellation within 24 hours: No refund</textarea></div>
           <datalist id="vacationCountryOptions"></datalist>
           <datalist id="vacationCityOptions"></datalist>
           <div id="vacationHotelHint" class="auto-package-intro" role="status"></div>
-          <div class="section" style="margin-top:18px">
-            <div class="section-header"><div class="left"><div class="num">✈</div><h3>Flight vendor costing</h3><span class="count" id="vacationFlightCount">0</span></div><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationFlight()">➕ Add flight</button></div>
-            <div class="section-body"><div id="vacationFlights"></div></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">3</div><h3>Services &amp; Pricing</h3></div></div>
+        <div class="section-body">
+          <div class="vacation-subsection">
+            <div class="vacation-inline-head">
+              <div><b>Flight vendor costing</b><div class="cell-sub">Add flight segments and their vendor/selling rates.</div></div>
+              <div class="vacation-inline-actions"><span class="count" id="vacationFlightCount">0</span><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationFlight()">➕ Add flight</button></div>
+            </div>
+            <div id="vacationFlights"></div>
           </div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px">
-            <div><b>Optional add-ons</b><div class="cell-sub">Add tours, transfers, meals, guides or other services. Vendor cost and sell price can be per person or per group.</div></div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationAddon()">➕ Add item</button>
+          <div class="vacation-subsection">
+            <div class="vacation-inline-head">
+              <div><b>Optional add-ons</b><div class="cell-sub">Tours, transfers, meals, guides, or other services; priced per person or per group.</div></div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationAddon()">➕ Add item</button>
+            </div>
+            <div id="vacationAddons"></div>
           </div>
-          <div id="vacationAddons"></div>
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px">
-            <div><b>Installments</b><div class="cell-sub">Add due dates and amounts. In-app reminders appear 7 days before and while overdue.</div></div>
-            <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationInstallment()">➕ Add installment</button>
+          <div class="vacation-subsection">
+            <div class="vacation-inline-head">
+              <div><b>Installments</b><div class="cell-sub">Schedule due dates and amounts. Reminders appear before and after the due date.</div></div>
+              <button type="button" class="btn btn-secondary btn-sm" onclick="addVacationInstallment()">➕ Add installment</button>
+            </div>
+            <div id="vacationInstallments"></div>
           </div>
-          <div id="vacationInstallments"></div>
-          <div class="grid-3" style="margin-top:14px">
+          <div class="grid-3 vacation-pricing-grid">
             <div class="field"><label>VAT (%)</label><input id="vacationVatPercent" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Service fee (৳)</label><input id="vacationServiceFee" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
             <div class="field"><label>Discount (৳)</label><input id="vacationDiscount" type="number" min="0" value="0" oninput="updateVacationEstimate()"></div>
           </div>
-          <div class="grid-2" style="margin-top:14px">
-            <div class="field"><label>Day-by-day itinerary (one item per line)</label><textarea id="vacationItinerary" rows="4" placeholder="Day 1: Arrival and hotel check-in&#10;Day 2: City tour"></textarea></div>
-            <div class="field"><label>Notes for customer / operations</label><textarea id="vacationNotes" rows="4"></textarea></div>
-            <div class="field"><label>Inclusions (one per line)</label><textarea id="vacationInclusions" rows="4" placeholder="Hotel accommodation&#10;Airport transfer"></textarea></div>
-            <div class="field"><label>Exclusions (one per line)</label><textarea id="vacationExclusions" rows="4" placeholder="International flights&#10;Personal expenses"></textarea></div>
-            <div class="field"><label>Payment terms (one per line)</label><textarea id="vacationPaymentTerms" rows="3" placeholder="Advance required to confirm booking"></textarea></div>
-            <div class="field"><label>Cancellation policy</label><textarea id="vacationCancellationPolicy" rows="3"></textarea></div>
+          <div class="vacation-estimate" role="status" aria-live="polite">
+            <div class="vacation-estimate-heading">
+              <div class="vacation-estimate-copy">
+                <span class="vacation-estimate-kicker">PRICE SUMMARY</span>
+                <h3>Estimated customer total</h3>
+                <small id="vacationPackageEstimateMeta">Add hotel dates and rates to calculate.</small>
+              </div>
+              <div class="vacation-estimate-value"><span>Estimated total</span><strong id="vacationPackageEstimate">৳ 0</strong></div>
+            </div>
+            <div class="vacation-estimate-breakdown">
+              <div><span>Vendor cost</span><b id="vacationVendorTotal">৳0</b></div>
+              <div><span>Estimated profit</span><b id="vacationProfit">৳0</b></div>
+              <div><span>Collected</span><b id="vacationPaid">৳0</b></div>
+              <div><span>Customer due</span><b id="vacationDue">৳0</b></div>
+            </div>
           </div>
-          <div class="auto-profit-total" style="margin-top:14px"><span>Estimated customer total</span><b id="vacationPackageEstimate">৳ 0</b><small id="vacationPackageEstimateMeta">Select dates and hotel to calculate.</small><small>Vendor cost: <b id="vacationVendorTotal">৳0</b> · Estimated profit: <b id="vacationProfit">৳0</b></small><small>Collected: <b id="vacationPaid">৳0</b> · Customer due: <b id="vacationDue">৳0</b></small></div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">4</div><h3>Itinerary &amp; Booking Details</h3></div></div>
+        <div class="section-body">
+          <div class="vacation-inline-head vacation-itinerary-head">
+            <div><b>Day-by-day itinerary</b><div class="cell-sub">Trip dates generate editable daily cards; drag to reorder.</div></div>
+            <div class="vacation-inline-actions"><span class="count" id="vacationItineraryCount">0</span><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationItineraryDay()">➕ Add day</button></div>
+          </div>
+          <div id="vacationItineraryList"></div>
+          <div class="grid-2 vacation-terms-grid">
+            <div class="vacation-edit-list">
+              <div class="vacation-edit-list-head"><div><h4>Package Inclusions</h4><small>Edit, remove, or add included services.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('inclusions')">➕ Add</button></div>
+              <div id="vacationInclusionsList" class="item-list-editable"></div>
+            </div>
+            <div class="vacation-edit-list">
+              <div class="vacation-edit-list-head"><div><h4>Package Exclusions</h4><small>Edit, remove, or add excluded services.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('exclusions')">➕ Add</button></div>
+              <div id="vacationExclusionsList" class="item-list-editable"></div>
+            </div>
+            <div class="vacation-edit-list vacation-important-notes">
+              <div class="vacation-edit-list-head"><div><h4>Important Notes</h4><small>These notes appear with the customer package details.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('importantNotes')">➕ Add</button></div>
+              <div id="vacationImportantNotesList" class="item-list-editable"></div>
+            </div>
+            <div class="vacation-terms-group">
+              <div class="vacation-terms-heading"><span>📋</span><div><h4>Terms and Policies</h4><small>Payment and cancellation terms shown on the quotation.</small></div></div>
+              <div class="grid-2 vacation-policy-grid">
+                <div class="vacation-edit-list">
+                  <div class="vacation-edit-list-head"><div><h4>Payment Policy</h4><small>Set the advance and accepted payment methods.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('paymentTerms')">➕ Add</button></div>
+                  <div id="vacationPaymentTermsList" class="item-list-editable"></div>
+                </div>
+                <div class="vacation-edit-list">
+                  <div class="vacation-edit-list-head"><div><h4>Cancellation Policy</h4><small>Add the cancellation and refund conditions.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('cancellationPolicy')">➕ Add</button></div>
+                  <div id="vacationCancellationPolicyList" class="item-list-editable"></div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <div id="vacationPackageError" class="auto-package-error" role="alert"></div>
     </div>
     <div class="modal-foot"><div class="auto-package-footnote">Availability warnings are advisory. Record actual collections through the payment ledger.</div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationPackageModal')">Cancel</button><button class="btn btn-secondary" onclick="saveVacationPackage(true)">💰 Save &amp; Record Collection</button><button class="btn btn-primary" onclick="saveVacationPackage()">💾 Save Vacation Package</button></div></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="vacationCatalogModal">
+  <div class="modal wide">
+    <div class="modal-head">
+      <div><span class="auto-package-kicker">REUSABLE HOLIDAY PRODUCTS</span><h2>🏝️ Holiday Catalog</h2></div>
+      <button class="close-btn" onclick="closeModal('vacationCatalogModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="auto-package-intro">Public holiday page-এর মতো destination, duration, traveler rules, itinerary, hotel tiers ও price chart সংরক্ষণ করুন। “Use” করলে itinerary/terms booking-এ copy হবে; final booking price supplier rates থেকে হিসাব হবে।</p>
+      <div style="display:flex;justify-content:flex-end;margin-bottom:12px"><button id="vacationTemplateCreateBtn" type="button" class="btn btn-primary btn-sm" onclick="openVacationTemplateForm()">➕ New holiday template</button></div>
+      <div id="vacationCatalogList"></div>
+    </div>
+    <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationCatalogModal')">Close</button></div></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="vacationTemplateModal">
+  <div class="modal wide">
+    <div class="modal-head">
+      <div><span class="auto-package-kicker">HOLIDAY PRODUCT EDITOR</span><h2 id="vacationTemplateEditorHeading">🏝️ New Holiday Catalog Template</h2></div>
+      <button class="close-btn" onclick="closeModal('vacationTemplateModal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <input id="vacationTemplateEditId" type="hidden">
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">1</div><h3>Package Overview</h3></div></div>
+        <div class="section-body">
+          <div class="grid-3">
+            <div class="field"><label>Package title <span class="req">*</span></label><input id="vacationTemplateTitle" type="text"></div>
+            <div class="field"><label>Destination / location <span class="req">*</span></label><input id="vacationTemplateDestinations" type="text" placeholder="Kandy, Bentota, Colombo, Sri Lanka"></div>
+            <div class="field"><label>Hotel type</label><input id="vacationTemplateHotelType" type="text" placeholder="Standard"></div>
+            <div class="field"><label>Nights <span class="req">*</span></label><input id="vacationTemplateNights" type="number" min="1" max="60"></div>
+            <div class="field"><label>Days <span class="req">*</span></label><input id="vacationTemplateDays" type="number" min="1" max="60" oninput="syncVacationTemplateItineraryDays()"></div>
+            <div class="field"><label>Minimum people</label><input id="vacationTemplateMinimumPeople" type="number" min="1" max="100" value="2"></div>
+            <div class="field"><label>Available from</label><input id="vacationTemplateAvailableFrom" type="date"></div>
+            <div class="field"><label>Available to</label><input id="vacationTemplateAvailableTo" type="date"></div>
+            <div class="field"><label>Flight</label><select id="vacationTemplateFlightIncluded"><option value="no">Not Included</option><option value="yes">Included</option></select></div>
+            <div class="field"><label>Refund policy</label><input id="vacationTemplateRefundPolicy" type="text" value="Non-Refundable"></div>
+            <div class="field"><label>Suitable for (one per line)</label><textarea id="vacationTemplateSuitableFor" rows="3" placeholder="Family&#10;Couple&#10;Group"></textarea></div>
+            <div class="field"><label>Features (one per line)</label><textarea id="vacationTemplateFeatures" rows="3" placeholder="Transfers&#10;Guide&#10;Meals&#10;Sightseeing"></textarea></div>
+            <div class="field"><label>Short overview</label><textarea id="vacationTemplateSummary" rows="3"></textarea></div>
+            <div class="field"><label>Gallery image URLs (one per line)</label><textarea id="vacationTemplateGallery" rows="3"></textarea></div>
+          </div>
+        </div>
+      </div>
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">2</div><h3>Day-wise Itinerary</h3><span class="count" id="vacationTemplateItineraryCount">Dynamic</span></div><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationTemplateItineraryDay()">➕ Add Day</button></div>
+        <div class="section-body"><div id="vacationTemplateItineraryList"></div></div>
+      </div>
+      <div class="section">
+        <div class="section-header"><div class="left"><div class="num">3</div><h3>Price Categories &amp; Hotel Options</h3><span class="count" id="vacationTemplateTierCount">Dynamic</span></div><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationTemplateTier()">➕ Add Category</button></div>
+        <div class="section-body">
+          <div class="cell-sub">Each category has a per-person price chart and its own city-by-city hotel options.</div>
+          <div id="vacationTemplateTiersList"></div>
+        </div>
+      </div>
+      <div class="grid-2" style="margin-top:14px">
+        <div class="field"><label>Package inclusions (one per line)</label><textarea id="vacationTemplateInclusions" rows="5"></textarea></div>
+        <div class="field"><label>Package exclusions (one per line)</label><textarea id="vacationTemplateExclusions" rows="5"></textarea></div>
+        <div class="field"><label>Important notes (one per line)</label><textarea id="vacationTemplateImportantNotes" rows="4"></textarea></div>
+        <div class="field"><label>Payment policy (one per line)</label><textarea id="vacationTemplatePaymentPolicy" rows="4"></textarea></div>
+        <div class="field"><label>Cancellation policy (one per line)</label><textarea id="vacationTemplateCancellationPolicy" rows="4"></textarea></div>
+      </div>
+      <div id="vacationTemplateError" class="auto-package-error" role="alert"></div>
+    </div>
+    <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationTemplateModal')">Cancel</button><button type="button" class="btn btn-primary" onclick="saveVacationCatalogTemplate()">💾 Save Template</button></div></div>
+  </div>
+</div>
+
+<div class="modal-bg" id="vacationTemplatePreviewModal">
+  <div class="modal wide">
+    <div class="modal-head">
+      <div><span class="auto-package-kicker">CATALOG PREVIEW</span><h2>🏝️ Holiday Package Preview</h2></div>
+      <button class="close-btn" onclick="closeModal('vacationTemplatePreviewModal')">✕</button>
+    </div>
+    <div class="modal-body" id="vacationTemplatePreviewContent"></div>
+    <div class="modal-foot"><div></div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationTemplatePreviewModal')">Close</button></div></div>
   </div>
 </div>
 

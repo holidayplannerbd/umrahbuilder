@@ -24,6 +24,88 @@
 .auto-package-intro {
   margin: 0 0 18px; color: var(--text-2); font-size: 12.5px; line-height: 1.6;
 }
+#vacationPackageModal { padding: 20px; }
+#vacationPackageModal > .modal.wide {
+  display: flex; flex-direction: column; max-width: 1160px;
+  max-height: calc(100vh - 40px); max-height: calc(100dvh - 40px);
+}
+#vacationPackageModal > .modal.wide > .modal-head,
+#vacationPackageModal > .modal.wide > .modal-foot { flex: 0 0 auto; }
+#vacationPackageModal > .modal.wide > .modal-head {
+  padding: 17px 22px;
+  background: linear-gradient(120deg, rgba(249,115,22,.1), rgba(251,191,36,.05) 55%, var(--card));
+}
+#vacationPackageModal > .modal.wide > .modal-body {
+  flex: 1 1 auto; min-height: 0; max-height: none; overflow-y: auto;
+  overscroll-behavior: contain; scroll-behavior: smooth; padding: 18px 20px;
+}
+#vacationPackageModal > .modal.wide > .modal-foot { padding: 12px 20px; }
+#vacationPackageModal .section { margin-bottom: 12px; border-radius: 13px; }
+#vacationPackageModal .section-header { padding: 13px 16px; }
+#vacationPackageModal .section-body { padding: 16px; }
+.vacation-inline-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; margin: 4px 0 10px;
+}
+.vacation-inline-head > div:first-child { min-width: 0; }
+.vacation-inline-head > div:first-child > b { font-size: 12px; }
+.vacation-inline-head .cell-sub { margin-top: 3px; line-height: 1.45; }
+.vacation-inline-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.vacation-subsection + .vacation-subsection {
+  margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);
+}
+.vacation-pricing-grid { margin-top: 18px; }
+.vacation-estimate {
+  display: grid; gap: 14px; margin-top: 14px; padding: 16px;
+  border: 1px solid rgba(16,185,129,.2); border-radius: 14px;
+  background: linear-gradient(120deg, var(--green-bg), var(--card) 56%, rgba(249,115,22,.06));
+  box-shadow: 0 8px 24px rgba(15,23,42,.05);
+}
+.vacation-estimate-heading { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.vacation-estimate-copy { min-width: 0; }
+.vacation-estimate-kicker { color: var(--green); font-size: 9px; font-weight: 900; letter-spacing: 1px; }
+.vacation-estimate-copy h3 { margin: 4px 0; color: var(--text); font-size: 16px; font-weight: 850; }
+.vacation-estimate-copy small { display: block; color: var(--text-3); font-size: 10px; line-height: 1.5; }
+.vacation-estimate-value {
+  display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end;
+  gap: 3px; padding: 10px 14px; border: 1px solid rgba(16,185,129,.2);
+  border-radius: 12px; background: rgba(255,255,255,.72);
+}
+.vacation-estimate-value span { color: var(--text-3); font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .5px; }
+.vacation-estimate-value strong { color: var(--green); font-size: 23px; font-weight: 900; line-height: 1.2; }
+.vacation-estimate-breakdown { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.vacation-estimate-breakdown > div {
+  display: flex; min-width: 0; flex-direction: column; gap: 4px; padding: 9px 10px;
+  border: 1px solid var(--border); border-radius: 10px; background: rgba(255,255,255,.64);
+}
+.vacation-estimate-breakdown span { color: var(--text-3); font-size: 9px; }
+.vacation-estimate-breakdown b { overflow-wrap: anywhere; color: var(--text); font-size: 11px; }
+.vacation-edit-list {
+  min-width: 0; padding: 13px; border: 1px solid var(--border);
+  border-radius: 12px; background: var(--card);
+}
+.vacation-edit-list-head {
+  display: flex; align-items: flex-start; justify-content: space-between;
+  gap: 10px; margin-bottom: 10px;
+}
+.vacation-edit-list-head h4,
+.vacation-terms-heading h4 { margin: 0; color: var(--text); font-size: 12px; font-weight: 850; }
+.vacation-edit-list-head small,
+.vacation-terms-heading small { display: block; margin-top: 3px; color: var(--text-3); font-size: 9px; line-height: 1.45; }
+.vacation-important-notes,
+.vacation-terms-group { grid-column: 1 / -1; }
+.vacation-terms-group {
+  min-width: 0; padding: 14px; border: 1px solid var(--border);
+  border-radius: 13px; background: var(--bg-2);
+}
+.vacation-terms-heading { display: flex; align-items: center; gap: 10px; }
+.vacation-terms-heading > span {
+  display: grid; width: 32px; height: 32px; flex: 0 0 32px; place-items: center;
+  border-radius: 10px; background: var(--primary-bg); font-size: 15px;
+}
+.vacation-policy-grid { margin-top: 12px; }
+.vacation-terms-grid { margin-top: 18px; }
+#vacationPackageError { margin-top: 10px; }
 .auto-stepper {
   position: sticky; top: -1px; z-index: 4; display: grid;
   grid-template-columns: repeat(3, 1fr); gap: 8px; margin: -8px 0 18px;
@@ -479,6 +561,30 @@
   .auto-profit-grid { grid-template-columns: 1fr; }
   .auto-estimate-row { grid-template-columns: minmax(105px, 1fr) minmax(70px, .65fr) minmax(70px, .65fr); gap: 5px; padding: 9px; }
   .quick-actions { grid-template-columns: 1fr; }
+  #vacationPackageModal { padding: 8px; }
+  #vacationPackageModal > .modal.wide { max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); border-radius: 14px; }
+  #vacationPackageModal > .modal.wide > .modal-head { padding: 13px 15px; }
+  #vacationPackageModal > .modal.wide > .modal-body { padding: 12px; }
+  #vacationPackageModal > .modal.wide > .modal-foot { padding: 10px 12px; gap: 8px; }
+  #vacationPackageModal .section-header { padding: 11px 12px; }
+  #vacationPackageModal .section-body { padding: 12px; }
+  #vacationPackageModal .section-header .left { gap: 7px; }
+  #vacationPackageModal .section-header h3 { font-size: 12px; }
+  #vacationPackageModal .vacation-inline-head { align-items: flex-start; flex-direction: column; }
+  #vacationPackageModal .vacation-inline-actions { width: 100%; justify-content: space-between; }
+  #vacationPackageModal .vacation-estimate-heading { align-items: stretch; flex-direction: column; gap: 10px; }
+  #vacationPackageModal .vacation-estimate-value { align-items: flex-start; }
+  #vacationPackageModal .vacation-estimate-value strong { font-size: 21px; }
+  #vacationPackageModal .vacation-estimate-breakdown { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #vacationPackageModal .vacation-edit-list,
+  #vacationPackageModal .vacation-terms-group { padding: 11px; }
+  #vacationPackageModal .vacation-edit-list-head { align-items: center; }
+  #vacationPackageModal .auto-package-footnote { width: 100%; }
+  #vacationPackageModal .modal-foot .right-actions {
+    display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px;
+  }
+  #vacationPackageModal .modal-foot .right-actions .btn { min-width: 0; justify-content: center; white-space: normal; }
+  #vacationPackageModal .modal-foot .right-actions .btn:last-child { grid-column: 1 / -1; }
 }
 
 @media (prefers-reduced-motion: reduce) {

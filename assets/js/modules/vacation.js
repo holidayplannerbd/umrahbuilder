@@ -10,6 +10,50 @@ let vacationFlightItems = [];
 let vacationFlightCounter = 0;
 let vacationInstallments = [];
 let vacationInstallmentCounter = 0;
+let vacationItineraryItems = [];
+let vacationItineraryCounter = 0;
+let vacationItinerarySortable = null;
+let vacationItineraryStart = '';
+let vacationItineraryDays = -1;
+let vacationInclusionItems = [];
+let vacationExclusionItems = [];
+let vacationImportantNoteItems = [];
+let vacationPaymentTermItems = [];
+let vacationCancellationPolicyItems = [];
+let vacationTextItemCounter = 0;
+const VACATION_DEFAULT_TEXT_ITEMS = {
+  inclusions: [
+    'Accommodation in listed hotels or similar',
+    'Daily Half-Board Meals (Breakfast & Dinner)',
+    'All transfers and sightseeing in AC private vehicle',
+    'Airport pick-up and drop-off',
+    'English-speaking chauffeur guide',
+    'Government taxes'
+  ],
+  exclusions: [
+    'Return Airfare',
+    'Visa Fees',
+    'Travel Insurance',
+    'Entry fees to attractions (unless stated)',
+    'Tips & Personal Expenses',
+    'Optional water activities in Bentota'
+  ],
+  importantNotes: [
+    'Itinerary subject to change based on flight timings and local conditions.',
+    'Rates based on minimum 2 people.',
+    'Hotel check-in time is 2 PM; check-out time is 12 PM.',
+    'Tourist visa to Sri Lanka required (can be arranged separately).'
+  ],
+  paymentTerms: [
+    '100% advance payment required to confirm the booking. Payment accepted via bank transfer or local gateway.'
+  ]
+};
+let vacationCatalogTemplates = [];
+let vacationTemplateDraft = null;
+let vacationTemplateItinerarySortable = null;
+let vacationTemplateItineraryCounter = 0;
+let vacationTemplateTierCounter = 0;
+let vacationTemplateHotelCounter = 0;
 let vacationHotelSeasonsDraft = [];
 let vacationHotelSeasonCounter = 0;
 
@@ -248,12 +292,14 @@ function newVacationStop(data = {}) {
 function addVacationStop(data = {}) {
   vacationCityStops.push(newVacationStop(data));
   renderVacationStops();
+  syncVacationItineraryDays();
   updateVacationEstimate();
 }
 
 function removeVacationStop(id) {
   vacationCityStops = vacationCityStops.filter(stop => stop.id !== id);
   renderVacationStops();
+  syncVacationItineraryDays();
   updateVacationEstimate();
 }
 
@@ -355,6 +401,7 @@ function updateVacationStop(id, field, value) {
     if (!stop.sellRate || stop.sellRate === oldVendorRate) stop.sellRate = stop.vendorRate;
   }
   if (['country', 'city', 'hotelId', 'checkIn', 'checkOut', 'roomType', 'vendorId'].includes(field)) renderVacationStops();
+  syncVacationItineraryDays();
   updateVacationEstimate();
 }
 
@@ -522,6 +569,218 @@ function getVacationDateRange() {
   return { checkIn: dates[0] || '', checkOut: dates[dates.length - 1] || '' };
 }
 
+function vacationDateOffset(date, offset) {
+  if (!date) return '';
+  const value = new Date(`${date}T00:00:00`);
+  if (Number.isNaN(value.getTime())) return '';
+  value.setDate(value.getDate() + offset);
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}-${String(value.getDate()).padStart(2, '0')}`;
+}
+
+function getVacationItineraryCity(date) {
+  const stop = vacationCityStops.find(item =>
+    item.checkIn && item.checkOut && item.checkIn <= date && date < item.checkOut
+  );
+  return stop?.city || vacationCityStops.find(item => item.city)?.city || '';
+}
+
+function syncVacationItineraryDays() {
+  const range = getVacationDateRange();
+  if (!range.checkIn || !range.checkOut) {
+    renderVacationItinerary();
+    return;
+  }
+  const days = Math.round((new Date(`${range.checkOut}T00:00:00`) - new Date(`${range.checkIn}T00:00:00`)) / 86400000) + 1;
+  if (!Number.isFinite(days) || days < 1) {
+    renderVacationItinerary();
+    return;
+  }
+
+  if (range.checkIn !== vacationItineraryStart || days !== vacationItineraryDays) {
+    while (vacationItineraryItems.length < days) {
+      const index = vacationItineraryItems.length;
+      const date = vacationDateOffset(range.checkIn, index);
+      vacationItineraryItems.push({
+        id: ++vacationItineraryCounter,
+        day: index + 1,
+        date,
+        city: getVacationItineraryCity(date),
+        cityAuto: true,
+        title: '',
+        description: ''
+      });
+    }
+    vacationItineraryItems.forEach((item, index) => {
+      item.day = index + 1;
+      item.date = vacationDateOffset(range.checkIn, index);
+    });
+    vacationItineraryStart = range.checkIn;
+    vacationItineraryDays = days;
+  }
+  vacationItineraryItems.forEach(item => {
+    if (item.cityAuto) item.city = getVacationItineraryCity(item.date);
+  });
+  renderVacationItinerary();
+}
+
+function addVacationItineraryDay() {
+  const range = getVacationDateRange();
+  const maxDays = range.checkIn && range.checkOut
+    ? Math.round((new Date(`${range.checkOut}T00:00:00`) - new Date(`${range.checkIn}T00:00:00`)) / 86400000) + 1
+    : 0;
+  if (!maxDays) {
+    toast('Set valid hotel dates before adding itinerary days.', 'error');
+    return;
+  }
+  if (vacationItineraryItems.length >= maxDays) {
+    toast('Trip dates already cover all itinerary days.', 'warning');
+    return;
+  }
+  const index = vacationItineraryItems.length;
+  const date = vacationDateOffset(range.checkIn, index);
+  vacationItineraryItems.push({
+    id: ++vacationItineraryCounter,
+    day: index + 1,
+    date,
+    city: getVacationItineraryCity(date),
+    cityAuto: true,
+    title: '',
+    description: ''
+  });
+  renderVacationItinerary();
+}
+
+function updateVacationItineraryItem(id, field, value) {
+  const item = vacationItineraryItems.find(day => day.id === id);
+  if (!item || !['date', 'city', 'title', 'description'].includes(field)) return;
+  item[field] = value;
+  if (field === 'city') item.cityAuto = false;
+  if (field === 'date' && item.cityAuto) item.city = getVacationItineraryCity(value);
+}
+
+function removeVacationItineraryDay(id) {
+  vacationItineraryItems = vacationItineraryItems.filter(item => item.id !== id);
+  const range = getVacationDateRange();
+  vacationItineraryItems.forEach((item, index) => {
+    item.day = index + 1;
+    if (range.checkIn) item.date = vacationDateOffset(range.checkIn, index);
+    if (item.cityAuto) item.city = getVacationItineraryCity(item.date);
+  });
+  renderVacationItinerary();
+}
+
+function renderVacationItinerary() {
+  const el = $('vacationItineraryList');
+  if (!el) return;
+  if ($('vacationItineraryCount')) $('vacationItineraryCount').textContent = String(vacationItineraryItems.length);
+  if (vacationItinerarySortable) {
+    try { vacationItinerarySortable.destroy(); } catch (error) { console.warn('Vacation itinerary sortable cleanup failed:', error); }
+    vacationItinerarySortable = null;
+  }
+  if (!vacationItineraryItems.length) {
+    el.innerHTML = '<div class="empty-slot"><span class="ic">📅</span>Set hotel dates to generate itinerary days.</div>';
+    return;
+  }
+  el.innerHTML = vacationItineraryItems.map((item, index) => `
+    <div class="itin-card" data-id="${item.id}">
+      <div class="itin-head">
+        <div class="itin-badge">Day ${index + 1}</div>
+        <div class="itin-title-bar">
+          <span class="itin-drag-handle" data-handle title="Drag to reorder">⋮⋮</span>
+          <input type="text" class="itin-title-input" value="${escapeAttr(item.title)}" placeholder="Day title..." oninput="updateVacationItineraryItem(${item.id},'title',this.value)">
+          <span class="itin-date-label">${esc(item.date || '')}</span>
+          <div class="itin-actions"><button class="danger" type="button" onclick="removeVacationItineraryDay(${item.id})" title="Remove day">✕</button></div>
+        </div>
+      </div>
+      <div class="itin-desc">
+        <div class="grid-2" style="margin-bottom:10px">
+          <div class="field"><label>Itinerary date</label><input type="date" value="${escapeAttr(item.date)}" onchange="updateVacationItineraryItem(${item.id},'date',this.value);renderVacationItinerary()"></div>
+          <div class="field"><label>City / location</label><input type="text" value="${escapeAttr(item.city)}" placeholder="City or location" oninput="updateVacationItineraryItem(${item.id},'city',this.value)"></div>
+        </div>
+        <textarea placeholder="Describe this day's activities..." oninput="updateVacationItineraryItem(${item.id},'description',this.value)">${esc(item.description)}</textarea>
+      </div>
+    </div>
+  `).join('');
+  if (typeof Sortable !== 'undefined') {
+    vacationItinerarySortable = new Sortable(el, {
+      animation: 180,
+      handle: '[data-handle]',
+      ghostClass: 'ghost',
+      dragClass: 'dragging',
+      onEnd: () => {
+        const reordered = Array.from(el.querySelectorAll('.itin-card'))
+          .map(card => vacationItineraryItems.find(item => String(item.id) === card.dataset.id))
+          .filter(Boolean);
+        vacationItineraryItems = reordered;
+        const range = getVacationDateRange();
+        vacationItineraryItems.forEach((item, index) => {
+          item.day = index + 1;
+          if (range.checkIn) item.date = vacationDateOffset(range.checkIn, index);
+          if (item.cityAuto) item.city = getVacationItineraryCity(item.date);
+        });
+        renderVacationItinerary();
+      }
+    });
+  }
+}
+
+function getVacationTextItems(kind) {
+  if (kind === 'inclusions') return vacationInclusionItems;
+  if (kind === 'exclusions') return vacationExclusionItems;
+  if (kind === 'importantNotes') return vacationImportantNoteItems;
+  if (kind === 'paymentTerms') return vacationPaymentTermItems;
+  if (kind === 'cancellationPolicy') return vacationCancellationPolicyItems;
+  return [];
+}
+
+function makeVacationTextEntries(items) {
+  return (items || []).map((item, index) => ({
+    id: index + 1,
+    text: typeof item === 'string' ? item : item?.text || ''
+  }));
+}
+
+function addVacationTextItem(kind) {
+  const items = getVacationTextItems(kind);
+  if (!items) return;
+  items.push({ id: ++vacationTextItemCounter, text: '' });
+  renderVacationTextItems(kind);
+}
+
+function updateVacationTextItem(kind, id, value) {
+  const item = getVacationTextItems(kind).find(entry => entry.id === id);
+  if (item) item.text = value;
+}
+
+function removeVacationTextItem(kind, id) {
+  const items = getVacationTextItems(kind);
+  const index = items.findIndex(entry => entry.id === id);
+  if (index >= 0) items.splice(index, 1);
+  renderVacationTextItems(kind);
+}
+
+function renderVacationTextItems(kind) {
+  const config = {
+    inclusions: { id: 'vacationInclusionsList', empty: 'No inclusions added.', placeholder: 'Add an inclusion...' },
+    exclusions: { id: 'vacationExclusionsList', empty: 'No exclusions added.', placeholder: 'Add an exclusion...' },
+    importantNotes: { id: 'vacationImportantNotesList', empty: 'No important notes added.', placeholder: 'Add an important note...', multiline: true },
+    paymentTerms: { id: 'vacationPaymentTermsList', empty: 'No payment terms added.', placeholder: 'Add a payment policy...', multiline: true },
+    cancellationPolicy: { id: 'vacationCancellationPolicyList', empty: 'No cancellation terms added.', placeholder: 'Add a cancellation policy...', multiline: true }
+  }[kind];
+  if (!config) return;
+  const el = $(config.id);
+  if (!el) return;
+  const items = getVacationTextItems(kind);
+  el.innerHTML = items.length
+    ? items.map(item => `<div class="editable-item">
+        ${config.multiline
+          ? `<textarea rows="2" oninput="updateVacationTextItem('${kind}',${item.id},this.value)" placeholder="${config.placeholder}">${esc(item.text)}</textarea>`
+          : `<input type="text" value="${escapeAttr(item.text)}" oninput="updateVacationTextItem('${kind}',${item.id},this.value)" placeholder="${config.placeholder}">`}
+        <button class="rm-btn" type="button" onclick="removeVacationTextItem('${kind}',${item.id})" aria-label="Remove item">✕</button>
+      </div>`).join('')
+    : `<div class="empty-slot" style="padding:10px;font-size:11.5px">${config.empty}</div>`;
+}
+
 function updateVacationEstimate() {
   const nights = getVacationNights();
   const pax = Math.max(0, Number($('vacationPaxAdult')?.value) || 0) +
@@ -563,6 +822,10 @@ async function openVacationPackageModal(packageData = null) {
     toast('You do not have permission to create or edit packages.', 'error');
     return;
   }
+  if (vacationItinerarySortable) {
+    try { vacationItinerarySortable.destroy(); } catch (error) { console.warn('Vacation itinerary sortable cleanup failed:', error); }
+    vacationItinerarySortable = null;
+  }
   const savedStays = [...(pkg?.makkahHotels || []), ...(pkg?.madinahHotels || [])];
   vacationAddonItems = [];
   vacationAddonCounter = 0;
@@ -572,7 +835,40 @@ async function openVacationPackageModal(packageData = null) {
   vacationFlightCounter = 0;
   vacationInstallments = [];
   vacationInstallmentCounter = 0;
+  vacationItineraryItems = [];
+  vacationItineraryCounter = 0;
+  vacationItineraryStart = '';
+  vacationItineraryDays = -1;
+  const initialTextItems = (key, defaults) => !pkg || !Array.isArray(pkg[key]) ? defaults : pkg[key];
+  vacationInclusionItems = makeVacationTextEntries(initialTextItems('inclusions', VACATION_DEFAULT_TEXT_ITEMS.inclusions));
+  vacationExclusionItems = makeVacationTextEntries(initialTextItems('exclusions', VACATION_DEFAULT_TEXT_ITEMS.exclusions));
+  const initialImportantNotes = Array.isArray(pkg?.importantNotes)
+    ? pkg.importantNotes
+    : typeof pkg?.notes === 'string'
+      ? pkg.notes.split(/\r?\n/).map(text => text.trim()).filter(Boolean)
+      : VACATION_DEFAULT_TEXT_ITEMS.importantNotes;
+  vacationImportantNoteItems = makeVacationTextEntries(initialImportantNotes);
+  vacationPaymentTermItems = makeVacationTextEntries(
+    initialTextItems('paymentTerms', VACATION_DEFAULT_TEXT_ITEMS.paymentTerms)
+  );
+  vacationCancellationPolicyItems = makeVacationTextEntries(pkg?.cancellationPolicyItems || []);
+  if (!vacationCancellationPolicyItems.length && pkg?.cancellationPolicy) {
+    vacationCancellationPolicyItems = makeVacationTextEntries(
+      pkg.cancellationPolicy.split(/\r?\n/).map(text => text.trim()).filter(Boolean)
+    );
+  }
+  if (!vacationCancellationPolicyItems.length) vacationCancellationPolicyItems = [{ id: 1, text: '' }];
+  vacationTextItemCounter = Math.max(
+    0,
+    ...vacationInclusionItems.map(item => item.id),
+    ...vacationExclusionItems.map(item => item.id),
+    ...vacationImportantNoteItems.map(item => item.id),
+    ...vacationPaymentTermItems.map(item => item.id),
+    ...vacationCancellationPolicyItems.map(item => item.id)
+  );
   $('vacationPackageEditId').value = pkg?.id || '';
+  $('vacationTemplateSourceId').value = pkg?.vacationTemplateId || '';
+  $('vacationTemplateSourceTier').value = pkg?.vacationTemplateTier || '';
   $('vacationPackageHeading').textContent = pkg ? '✏️ Edit Vacation Package' : '🏖️ Create Vacation Package';
   populateSalesOwnerSelect('vacationSalesOwner', pkg?.salesOwnerId || pkg?.userId || '', Boolean(pkg));
   $('vacationPackageName').value = pkg?.name || '';
@@ -596,13 +892,17 @@ async function openVacationPackageModal(packageData = null) {
   $('vacationValidUntil').value = pkg?.validUntil || '';
   $('vacationReference').value = pkg?.reference || '';
   $('vacationSpecialRequest').value = pkg?.specialRequest || '';
-  $('vacationItinerary').value = (pkg?.itinerary || []).map(item => item.description || item.title || '').join('\n');
-  $('vacationInclusions').value = (pkg?.inclusions || []).map(item => item.text || '').filter(Boolean).join('\n');
-  $('vacationExclusions').value = (pkg?.exclusions || []).map(item => item.text || '').filter(Boolean).join('\n');
-  $('vacationPaymentTerms').value = (pkg?.paymentTerms || []).map(item => item.text || '').filter(Boolean).join('\n');
-  $('vacationCancellationPolicy').value = pkg?.cancellationPolicy || '';
-  $('vacationNotes').value = pkg?.notes || '';
+  vacationItineraryItems = (pkg?.itinerary || []).map((item, index) => ({
+    id: ++vacationItineraryCounter,
+    day: Number(item.day) || index + 1,
+    date: item.date || '',
+    city: item.city || '',
+    cityAuto: false,
+    title: item.title || '',
+    description: item.description || ''
+  }));
   $('vacationPackageError').textContent = '';
+  $('vacationPackageError').classList.remove('act');
   vacationCityStops = savedStays.map(stay => {
     const room = stay.rooms?.[0] || {};
     return newVacationStop({
@@ -625,10 +925,16 @@ async function openVacationPackageModal(packageData = null) {
   refreshVacationPackageOptions();
   if (!vacationCityStops.length) vacationCityStops.push(newVacationStop());
   renderVacationStops();
+  syncVacationItineraryDays();
   (pkg?.services || []).forEach(item => addVacationAddon(item));
   if (!pkg?.services?.length) renderVacationAddons();
   renderVacationFlights();
   renderVacationInstallments();
+  renderVacationTextItems('inclusions');
+  renderVacationTextItems('exclusions');
+  renderVacationTextItems('importantNotes');
+  renderVacationTextItems('paymentTerms');
+  renderVacationTextItems('cancellationPolicy');
   updateVacationEstimate();
   openModal('vacationPackageModal');
 }
@@ -690,6 +996,7 @@ async function saveVacationPackage(collectAfterSave = false) {
     ? Math.round((new Date(`${dateRange.checkOut}T00:00:00`) - new Date(`${dateRange.checkIn}T00:00:00`)) / 86400000) + 1
     : 0;
   const errorEl = $('vacationPackageError');
+  errorEl.classList.remove('act');
   const errors = [];
 
   if (!vacationCityStops.length) errors.push('Add at least one city stop.');
@@ -710,9 +1017,13 @@ async function saveVacationPackage(collectAfterSave = false) {
   });
   if (!customerName) errors.push('Customer name is required.');
   if (adult < 1) errors.push('At least one adult is required.');
-  const itineraryLineCount = strVal('vacationItinerary').split(/\r?\n/).filter(line => line.trim()).length;
   if (!dateRange.checkIn || !dateRange.checkOut || days <= 0) errors.push('Choose valid trip dates.');
-  if (itineraryLineCount > days) errors.push(`The itinerary can have at most ${days} days for this trip.`);
+  if (vacationItineraryItems.length > days) errors.push(`The itinerary can have at most ${days} days for this trip.`);
+  vacationItineraryItems.forEach((item, index) => {
+    if (item.date && (item.date < dateRange.checkIn || item.date > dateRange.checkOut)) {
+      errors.push(`Itinerary day ${index + 1} must be within the trip dates.`);
+    }
+  });
   vacationAddonItems.forEach((item, index) => {
     if (!item.name.trim()) errors.push(`Add a name for add-on ${index + 1}.`);
     if (item.vendorCost > 0 && !item.vendorId) errors.push(`Choose a vendor for ${item.name || `add-on ${index + 1}`} so its cost appears in the vendor ledger.`);
@@ -739,9 +1050,12 @@ async function saveVacationPackage(collectAfterSave = false) {
   if (plannedInstallmentTotal > plannedTotal + 0.01) errors.push('Installment amounts cannot exceed the package total.');
   if (errors.length) {
     errorEl.textContent = errors.join(' ');
+    errorEl.classList.add('act');
+    errorEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     return;
   }
   errorEl.textContent = '';
+  errorEl.classList.remove('act');
 
   let customerId = null;
   try {
@@ -840,12 +1154,24 @@ async function saveVacationPackage(collectAfterSave = false) {
     const destinationCountry = countries.join(', ');
     const name = strVal('vacationPackageName').trim() || `${destinationCity} Vacation Package`;
     const refNo = previous?.refNo || await generateQuotationRef();
-    const textItems = id => strVal(id).split(/\r?\n/).map(text => text.trim()).filter(Boolean)
-      .map((text, index) => ({ id: index + 1, text }));
-    const itinerary = strVal('vacationItinerary').split(/\r?\n/).map(text => text.trim()).filter(Boolean)
-      .map((description, index) => ({ day: index + 1, title: `Day ${index + 1}`, description, city: cities[Math.min(index, cities.length - 1)] || '', date: '' }));
-    const inclusionItems = textItems('vacationInclusions');
-    const exclusionItems = textItems('vacationExclusions');
+    const itinerary = vacationItineraryItems.flatMap((item, index) =>
+      item.title.trim() || item.description.trim()
+        ? [{
+          day: index + 1,
+          title: item.title.trim() || `Day ${index + 1}`,
+          description: item.description.trim(),
+          city: item.city.trim() || cities[Math.min(index, cities.length - 1)] || '',
+          date: item.date || ''
+        }]
+        : []
+    );
+    const inclusionItems = vacationInclusionItems.map((item, index) => ({ id: index + 1, text: item.text.trim() })).filter(item => item.text);
+    const exclusionItems = vacationExclusionItems.map((item, index) => ({ id: index + 1, text: item.text.trim() })).filter(item => item.text);
+    const importantNoteItems = vacationImportantNoteItems
+      .map((item, index) => ({ id: index + 1, text: item.text.trim() })).filter(item => item.text);
+    const paymentTerms = vacationPaymentTermItems.map((item, index) => ({ id: index + 1, text: item.text.trim() })).filter(item => item.text);
+    const cancellationPolicyItems = vacationCancellationPolicyItems
+      .map((item, index) => ({ id: index + 1, text: item.text.trim() })).filter(item => item.text);
     const installments = vacationInstallments.map((item, index) => ({
       id: `installment_${index + 1}`,
       label: item.label.trim() || `Installment ${index + 1}`,
@@ -869,7 +1195,9 @@ async function saveVacationPackage(collectAfterSave = false) {
       destinationCity,
       refNo,
       name,
-      type: previous?.type || 'Standard',
+      type: strVal('vacationTemplateSourceTier') || previous?.type || 'Standard',
+      vacationTemplateId: strVal('vacationTemplateSourceId'),
+      vacationTemplateTier: strVal('vacationTemplateSourceTier'),
       status,
       checkIn: dateRange.checkIn,
       checkOut: dateRange.checkOut,
@@ -890,12 +1218,14 @@ async function saveVacationPackage(collectAfterSave = false) {
       customerPassportExpiry,
       customerEmail,
       customerNationality,
-      notes: strVal('vacationNotes').trim(),
+      importantNotes: importantNoteItems,
+      notes: importantNoteItems.map(item => item.text).join('\n'),
       specialRequest: strVal('vacationSpecialRequest').trim(),
       validUntil: strVal('vacationValidUntil'),
       reference: strVal('vacationReference').trim(),
-      cancellationPolicy: strVal('vacationCancellationPolicy').trim(),
-      paymentTerms: textItems('vacationPaymentTerms'),
+      cancellationPolicy: cancellationPolicyItems.map(item => item.text).join('\n'),
+      cancellationPolicyItems,
+      paymentTerms,
       makkahHotels: stops,
       madinahHotels: [],
       hotelStayOrder: ['makkah', 'madinah'],
@@ -904,8 +1234,8 @@ async function saveVacationPackage(collectAfterSave = false) {
       visas: [],
       ziyarahTransport: [],
       services,
-      inclusions: inclusionItems.length ? inclusionItems : [{ id: 1, text: `Hotel accommodation in ${destinationCity}` }],
-      exclusions: exclusionItems.length ? exclusionItems : [{ id: 1, text: 'Flights, meals, transfers, and other services unless listed above' }],
+      inclusions: inclusionItems,
+      exclusions: exclusionItems,
       itinerary,
       hotelCost: hotelSellTotal,
       vendorHotelCost: hotelVendorTotal,
@@ -972,12 +1302,553 @@ async function saveVacationPackage(collectAfterSave = false) {
         toast('Package saved, but booking confirmation could not be saved: ' + documentError.message, 'error');
       }
     }
+
     if (collectAfterSave && typeof openPaymentModal === 'function') {
       openPaymentModal('customer', Number(customerId), Number(packageData.id));
     }
   } catch (error) {
     hideLoading();
     errorEl.textContent = 'Could not save Vacation package: ' + error.message;
+    errorEl.classList.add('act');
     toast('Vacation package save failed: ' + error.message, 'error');
   }
+}
+
+function createVacationTemplateId() {
+  return `vacation_template_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function makeVacationTemplateDraft(template = null) {
+  const source = template || {};
+  vacationTemplateItineraryCounter = 0;
+  vacationTemplateTierCounter = 0;
+  vacationTemplateHotelCounter = 0;
+  return {
+    ...(source || {}),
+    id: source.id || createVacationTemplateId(),
+    itinerary: (source.itinerary || []).map((item, index) => ({
+      id: ++vacationTemplateItineraryCounter,
+      day: Number(item.day) || index + 1,
+      city: item.city || '',
+      title: item.title || '',
+      activities: Array.isArray(item.activities) ? item.activities.join('\n') : item.activities || ''
+    })),
+    tiers: (source.tiers?.length ? source.tiers : [{ name: 'Economy' }]).map(tier => ({
+      id: ++vacationTemplateTierCounter,
+      name: tier.name || '',
+      pricePerPerson: Math.max(0, Number(tier.pricePerPerson) || 0),
+      serviceCharge: Math.max(0, Number(tier.serviceCharge) || 0),
+      vatPercent: Math.max(0, Number(tier.vatPercent) || 0),
+      discountPercent: Math.max(0, Number(tier.discountPercent) || 0),
+      hotels: (tier.hotels || []).map(hotel => ({
+        id: ++vacationTemplateHotelCounter,
+        city: hotel.city || '',
+        name: hotel.name || '',
+        star: Math.max(0, Number(hotel.star) || 0),
+        details: hotel.details || ''
+      }))
+    }))
+  };
+}
+
+function vacationTemplateTotal(tier) {
+  const price = Math.max(0, Number(tier.pricePerPerson) || 0);
+  const serviceCharge = Math.max(0, Number(tier.serviceCharge) || 0);
+  const vat = Math.round(price * Math.max(0, Number(tier.vatPercent) || 0) / 100);
+  const discount = Math.round(price * Math.max(0, Number(tier.discountPercent) || 0) / 100);
+  return Math.max(0, price + serviceCharge + vat - discount);
+}
+
+async function openVacationCatalogModal() {
+  if (typeof canAccessPage === 'function' && !canAccessPage('packages')) {
+    toast('You do not have access to vacation catalog templates.', 'error');
+    return;
+  }
+  try {
+    const settings = await dbGetSetting('settings') || {};
+    vacationCatalogTemplates = Array.isArray(settings.vacationTemplates) ? settings.vacationTemplates : [];
+    if ($('vacationTemplateCreateBtn')) $('vacationTemplateCreateBtn').style.display = isAdmin() ? '' : 'none';
+    renderVacationCatalogTemplates();
+    openModal('vacationCatalogModal');
+  } catch (error) {
+    toast('Could not load vacation catalog templates: ' + error.message, 'error');
+  }
+}
+
+function renderVacationCatalogTemplates() {
+  const el = $('vacationCatalogList');
+  if (!el) return;
+  const canManage = isAdmin();
+  const canCreateBooking = typeof canDo !== 'function' || canDo('canCreatePackage');
+  if (!vacationCatalogTemplates.length) {
+    el.innerHTML = '<div class="empty"><div class="ic">🏝️</div><div class="tx">No holiday catalog templates yet.</div></div>';
+    return;
+  }
+  el.innerHTML = vacationCatalogTemplates.slice()
+    .sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')))
+    .map(template => `<article class="vendor-item" style="margin-top:12px">
+      <div class="vendor-item-head">
+        <div><div class="title">${esc(template.title || 'Untitled holiday')}</div>
+          <div class="cell-sub">${esc(template.destinations || 'Destination not set')} · ${Number(template.nights) || 0}N / ${Number(template.days) || 0}D · Minimum ${Number(template.minimumPeople) || 1} people</div>
+        </div>
+        ${canManage ? `<div style="display:flex;gap:6px"><button type="button" class="btn btn-ghost btn-sm" onclick="openVacationTemplateForm('${escapeAttr(template.id)}')">✏️ Edit</button><button type="button" class="btn btn-ghost btn-sm" onclick="deleteVacationCatalogTemplate('${escapeAttr(template.id)}')">🗑️</button></div>` : ''}
+      </div>
+      <div class="cell-sub" style="margin-top:8px">Available ${esc(template.availableFrom || '—')} to ${esc(template.availableTo || '—')} · Flight ${template.flightIncluded ? 'Included' : 'Not Included'} · ${esc(template.hotelType || 'Hotel type not set')}</div>
+      <div style="margin-top:10px"><button type="button" class="btn btn-ghost btn-sm" onclick="previewVacationCatalogTemplate('${escapeAttr(template.id)}')">👁️ Preview details</button></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:12px">
+        ${(template.tiers || []).map(tier => {
+          const total = Number(tier.totalPerPerson) || vacationTemplateTotal(tier);
+          return `<div style="border:1px solid var(--border);border-radius:8px;padding:8px 10px;display:flex;align-items:center;gap:10px">
+            <span><b>${esc(tier.name || 'Option')}</b><small style="display:block;color:var(--text-3)">${fmt(total)} / person</small></span>
+            ${canCreateBooking ? `<button type="button" class="btn btn-secondary btn-xs" onclick="createVacationBookingFromTemplate('${escapeAttr(template.id)}','${escapeAttr(tier.id || tier.name || '')}')">Use</button>` : ''}
+          </div>`;
+        }).join('')}
+      </div>
+    </article>`).join('');
+}
+
+function previewVacationCatalogTemplate(id) {
+  const template = vacationCatalogTemplates.find(item => String(item.id) === String(id));
+  if (!template) {
+    toast('The selected holiday template could not be found.', 'error');
+    return;
+  }
+  const gallery = (template.gallery || []).map(value => {
+    try {
+      const url = new URL(value, window.location.origin);
+      return ['https:', 'http:'].includes(url.protocol) ? url.href : '';
+    } catch (error) {
+      return '';
+    }
+  }).filter(Boolean);
+  const tiers = template.tiers || [];
+  $('vacationTemplatePreviewContent').innerHTML = `
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-bottom:16px">
+      ${gallery.map((url, index) => `<img src="${escapeAttr(url)}" alt="${esc(template.title)} image ${index + 1}" style="width:100%;height:160px;object-fit:cover;border-radius:10px">`).join('')}
+    </div>
+    <h2 style="margin:0 0 6px">${esc(template.title)}</h2>
+    <div class="cell-sub">${esc(template.destinations || '')} · ${Number(template.nights) || 0} Nights / ${Number(template.days) || 0} Days · Minimum ${Number(template.minimumPeople) || 1} people</div>
+    ${template.summary ? `<p>${esc(template.summary)}</p>` : ''}
+    <div class="grid-3" style="margin-top:12px">
+      <div class="vendor-item"><b>Available</b><div>${esc(template.availableFrom || '—')} – ${esc(template.availableTo || '—')}</div></div>
+      <div class="vendor-item"><b>Flight</b><div>${template.flightIncluded ? 'Included' : 'Not Included'}</div></div>
+      <div class="vendor-item"><b>Refund policy</b><div>${esc(template.refundPolicy || '—')}</div></div>
+      <div class="vendor-item"><b>Hotel type</b><div>${esc(template.hotelType || '—')}</div></div>
+      <div class="vendor-item"><b>Suitable for</b><div>${(template.suitableFor || []).map(esc).join(', ') || 'All travelers'}</div></div>
+      <div class="vendor-item"><b>Features</b><div>${(template.features || []).map(esc).join(', ') || '—'}</div></div>
+    </div>
+    ${tiers.length ? `<h3 style="margin:20px 0 8px">Price Chart</h3>
+      <div class="table-wrap"><table class="data-table"><thead><tr><th>Category</th><th>Price / person</th><th>Service charge</th><th>VAT</th><th>Discount</th><th>Total / person</th><th></th></tr></thead><tbody>
+      ${tiers.map(tier => `<tr><td>${esc(tier.name)}</td><td>${fmt(tier.pricePerPerson)}</td><td>${fmt(tier.serviceCharge)}</td><td>${Number(tier.vatPercent) || 0}%</td><td>${Number(tier.discountPercent) || 0}%</td><td><b>${fmt(Number(tier.totalPerPerson) || vacationTemplateTotal(tier))}</b></td><td>${typeof canDo !== 'function' || canDo('canCreatePackage') ? `<button type="button" class="btn btn-secondary btn-xs" onclick="createVacationBookingFromTemplate('${escapeAttr(template.id)}','${escapeAttr(tier.id || tier.name)}')">Use this option</button>` : ''}</td></tr>`).join('')}
+      </tbody></table></div>` : ''}
+    ${(template.itinerary || []).length ? `<h3 style="margin:20px 0 8px">Day-wise Itinerary</h3>
+      ${(template.itinerary || []).map((item, index) => `<div class="vendor-item" style="margin-top:8px"><b>Day ${index + 1} · ${esc(item.title || '')}</b>${item.city ? `<div class="cell-sub">${esc(item.city)}</div>` : ''}<ul>${(item.activities || []).map(activity => `<li>${esc(activity)}</li>`).join('')}</ul></div>`).join('')}` : ''}
+    ${tiers.map(tier => (tier.hotels || []).length ? `<h3 style="margin:20px 0 8px">${esc(tier.name)} Hotel Options</h3>
+      <div class="grid-3">${tier.hotels.map(hotel => `<div class="vendor-item"><div class="title">${esc(hotel.name)}</div><div class="cell-sub">${esc(hotel.city)}${hotel.star ? ` · ${Number(hotel.star)}★` : ''}</div>${hotel.details ? `<p>${esc(hotel.details)}</p>` : ''}</div>`).join('')}</div>` : '').join('')}
+    <div class="grid-2" style="margin-top:18px">
+      ${[
+        ['Package Inclusions', template.inclusions],
+        ['Package Exclusions', template.exclusions],
+        ['Important Notes', template.importantNotes],
+        ['Payment Policy', template.paymentPolicy],
+        ['Cancellation Policy', template.cancellationPolicy]
+      ].filter(([, items]) => (items || []).length).map(([title, items]) => `<div class="vendor-item"><b>${title}</b><ul>${items.map(item => `<li>${esc(item)}</li>`).join('')}</ul></div>`).join('')}
+    </div>
+  `;
+  openModal('vacationTemplatePreviewModal');
+}
+
+function openVacationTemplateForm(id = '') {
+  if (!isAdmin()) {
+    toast('Only an admin can create or edit holiday catalog templates.', 'error');
+    return;
+  }
+  const template = id ? vacationCatalogTemplates.find(item => String(item.id) === String(id)) : null;
+  if (id && !template) {
+    toast('The selected vacation template could not be found.', 'error');
+    return;
+  }
+  vacationTemplateDraft = makeVacationTemplateDraft(template);
+  $('vacationTemplateEditId').value = vacationTemplateDraft.id;
+  $('vacationTemplateError').textContent = '';
+  $('vacationTemplateError').classList.remove('act');
+  $('vacationTemplateTitle').value = vacationTemplateDraft.title || '';
+  $('vacationTemplateDestinations').value = vacationTemplateDraft.destinations || '';
+  $('vacationTemplateSummary').value = vacationTemplateDraft.summary || '';
+  $('vacationTemplateNights').value = vacationTemplateDraft.nights ?? '';
+  $('vacationTemplateDays').value = vacationTemplateDraft.days ?? '';
+  $('vacationTemplateMinimumPeople').value = vacationTemplateDraft.minimumPeople ?? 2;
+  $('vacationTemplateAvailableFrom').value = vacationTemplateDraft.availableFrom || '';
+  $('vacationTemplateAvailableTo').value = vacationTemplateDraft.availableTo || '';
+  $('vacationTemplateFlightIncluded').value = vacationTemplateDraft.flightIncluded ? 'yes' : 'no';
+  $('vacationTemplateRefundPolicy').value = vacationTemplateDraft.refundPolicy || 'Non-Refundable';
+  $('vacationTemplateHotelType').value = vacationTemplateDraft.hotelType || '';
+  $('vacationTemplateSuitableFor').value = (vacationTemplateDraft.suitableFor || []).join('\n');
+  $('vacationTemplateFeatures').value = (vacationTemplateDraft.features || []).join('\n');
+  $('vacationTemplateGallery').value = (vacationTemplateDraft.gallery || []).join('\n');
+  $('vacationTemplateInclusions').value = (vacationTemplateDraft.inclusions || []).join('\n');
+  $('vacationTemplateExclusions').value = (vacationTemplateDraft.exclusions || []).join('\n');
+  $('vacationTemplateImportantNotes').value = (vacationTemplateDraft.importantNotes || []).join('\n');
+  $('vacationTemplatePaymentPolicy').value = (vacationTemplateDraft.paymentPolicy || []).join('\n');
+  $('vacationTemplateCancellationPolicy').value = (vacationTemplateDraft.cancellationPolicy || []).join('\n');
+  $('vacationTemplateEditorHeading').textContent = template ? '✏️ Edit Holiday Catalog Template' : '🏝️ New Holiday Catalog Template';
+  syncVacationTemplateItineraryDays();
+  renderVacationTemplateTiers();
+  openModal('vacationTemplateModal');
+}
+
+function syncVacationTemplateItineraryDays() {
+  if (!vacationTemplateDraft) return;
+  const days = Math.min(60, Math.max(0, parseInt(strVal('vacationTemplateDays'), 10) || 0));
+  while (vacationTemplateDraft.itinerary.length < days) {
+    const index = vacationTemplateDraft.itinerary.length;
+    vacationTemplateDraft.itinerary.push({
+      id: ++vacationTemplateItineraryCounter,
+      day: index + 1,
+      city: '',
+      title: '',
+      activities: ''
+    });
+  }
+  renderVacationTemplateItinerary();
+}
+
+function addVacationTemplateItineraryDay(data = {}) {
+  if (!vacationTemplateDraft) return;
+  const days = Math.min(60, Math.max(0, parseInt(strVal('vacationTemplateDays'), 10) || 0));
+  if (days && vacationTemplateDraft.itinerary.length >= days) {
+    toast('Trip duration already has all itinerary days.', 'warning');
+    return;
+  }
+  vacationTemplateDraft.itinerary.push({
+    id: ++vacationTemplateItineraryCounter,
+    day: vacationTemplateDraft.itinerary.length + 1,
+    city: data.city || '',
+    title: data.title || '',
+    activities: data.activities || ''
+  });
+  renderVacationTemplateItinerary();
+}
+
+function updateVacationTemplateItinerary(id, field, value) {
+  const item = vacationTemplateDraft?.itinerary.find(day => day.id === id);
+  if (item && ['city', 'title', 'activities'].includes(field)) item[field] = value;
+}
+
+function removeVacationTemplateItineraryDay(id) {
+  if (!vacationTemplateDraft) return;
+  vacationTemplateDraft.itinerary = vacationTemplateDraft.itinerary.filter(item => item.id !== id);
+  vacationTemplateDraft.itinerary.forEach((item, index) => { item.day = index + 1; });
+  renderVacationTemplateItinerary();
+}
+
+function renderVacationTemplateItinerary() {
+  const el = $('vacationTemplateItineraryList');
+  if (!el || !vacationTemplateDraft) return;
+  if ($('vacationTemplateItineraryCount')) $('vacationTemplateItineraryCount').textContent = String(vacationTemplateDraft.itinerary.length);
+  if (vacationTemplateItinerarySortable) {
+    try { vacationTemplateItinerarySortable.destroy(); } catch (error) { console.warn('Template itinerary sortable cleanup failed:', error); }
+    vacationTemplateItinerarySortable = null;
+  }
+  el.innerHTML = vacationTemplateDraft.itinerary.map((item, index) => `<div class="vendor-item" data-id="${item.id}" style="margin-top:10px">
+    <div class="vendor-item-head"><div class="title"><span class="itin-drag-handle" data-handle title="Drag to reorder">⋮⋮</span> Day ${index + 1}</div><button type="button" class="remove-btn" onclick="removeVacationTemplateItineraryDay(${item.id})">✕ Remove</button></div>
+    <div class="grid-3">
+      <div class="field"><label>City / location</label><input value="${escapeAttr(item.city)}" oninput="updateVacationTemplateItinerary(${item.id},'city',this.value)"></div>
+      <div class="field"><label>Day title</label><input value="${escapeAttr(item.title)}" oninput="updateVacationTemplateItinerary(${item.id},'title',this.value)"></div>
+      <div class="field" style="grid-column:1/-1"><label>Activities (one per line)</label><textarea rows="3" oninput="updateVacationTemplateItinerary(${item.id},'activities',this.value)">${esc(item.activities)}</textarea></div>
+    </div>
+  </div>`).join('') || '<div class="cell-sub" style="padding:10px 0">Add itinerary days for this holiday.</div>';
+  if (typeof Sortable !== 'undefined' && vacationTemplateDraft.itinerary.length) {
+    vacationTemplateItinerarySortable = new Sortable(el, {
+      animation: 180,
+      handle: '[data-handle]',
+      ghostClass: 'ghost',
+      dragClass: 'dragging',
+      onEnd: () => {
+        vacationTemplateDraft.itinerary = Array.from(el.querySelectorAll('[data-id]'))
+          .map(card => vacationTemplateDraft.itinerary.find(item => String(item.id) === card.dataset.id))
+          .filter(Boolean);
+        vacationTemplateDraft.itinerary.forEach((item, index) => { item.day = index + 1; });
+        renderVacationTemplateItinerary();
+      }
+    });
+  }
+}
+
+function addVacationTemplateTier(data = {}) {
+  if (!vacationTemplateDraft) return;
+  vacationTemplateDraft.tiers.push({
+    id: ++vacationTemplateTierCounter,
+    name: data.name || `Option ${vacationTemplateDraft.tiers.length + 1}`,
+    pricePerPerson: Math.max(0, Number(data.pricePerPerson) || 0),
+    serviceCharge: Math.max(0, Number(data.serviceCharge) || 0),
+    vatPercent: Math.max(0, Number(data.vatPercent) || 0),
+    discountPercent: Math.max(0, Number(data.discountPercent) || 0),
+    hotels: (data.hotels || []).map(hotel => ({
+      id: ++vacationTemplateHotelCounter,
+      city: hotel.city || '',
+      name: hotel.name || '',
+      star: Math.max(0, Number(hotel.star) || 0),
+      details: hotel.details || ''
+    }))
+  });
+  renderVacationTemplateTiers();
+}
+
+function updateVacationTemplateTier(id, field, value) {
+  const tier = vacationTemplateDraft?.tiers.find(item => item.id === id);
+  if (!tier || !['name', 'pricePerPerson', 'serviceCharge', 'vatPercent', 'discountPercent'].includes(field)) return;
+  tier[field] = field === 'name' ? value : Math.max(0, Number(value) || 0);
+  const total = $(`vacationTemplateTierTotal_${id}`);
+  if (total) total.textContent = fmt(vacationTemplateTotal(tier));
+}
+
+function removeVacationTemplateTier(id) {
+  if (!vacationTemplateDraft) return;
+  vacationTemplateDraft.tiers = vacationTemplateDraft.tiers.filter(item => item.id !== id);
+  renderVacationTemplateTiers();
+}
+
+function addVacationTemplateHotel(tierId) {
+  const tier = vacationTemplateDraft?.tiers.find(item => item.id === tierId);
+  if (!tier) return;
+  tier.hotels.push({ id: ++vacationTemplateHotelCounter, city: '', name: '', star: 0, details: '' });
+  renderVacationTemplateTiers();
+}
+
+function updateVacationTemplateHotel(tierId, hotelId, field, value) {
+  const hotel = vacationTemplateDraft?.tiers.find(item => item.id === tierId)?.hotels.find(item => item.id === hotelId);
+  if (!hotel || !['city', 'name', 'star', 'details'].includes(field)) return;
+  hotel[field] = field === 'star' ? Math.max(0, Number(value) || 0) : value;
+}
+
+function removeVacationTemplateHotel(tierId, hotelId) {
+  const tier = vacationTemplateDraft?.tiers.find(item => item.id === tierId);
+  if (!tier) return;
+  tier.hotels = tier.hotels.filter(item => item.id !== hotelId);
+  renderVacationTemplateTiers();
+}
+
+function renderVacationTemplateTiers() {
+  const el = $('vacationTemplateTiersList');
+  if (!el || !vacationTemplateDraft) return;
+  if ($('vacationTemplateTierCount')) $('vacationTemplateTierCount').textContent = String(vacationTemplateDraft.tiers.length);
+  el.innerHTML = vacationTemplateDraft.tiers.map(tier => `<div class="vendor-item" style="margin-top:12px">
+    <div class="vendor-item-head"><div class="title">🏷️ Price category</div><button type="button" class="remove-btn" onclick="removeVacationTemplateTier(${tier.id})">✕ Remove category</button></div>
+    <div class="grid-3">
+      <div class="field"><label>Category name <span class="req">*</span></label><input value="${escapeAttr(tier.name)}" oninput="updateVacationTemplateTier(${tier.id},'name',this.value)"></div>
+      <div class="field"><label>Price / person (৳)</label><input type="number" min="0" value="${tier.pricePerPerson || ''}" oninput="updateVacationTemplateTier(${tier.id},'pricePerPerson',this.value)"></div>
+      <div class="field"><label>Service charge / person (৳)</label><input type="number" min="0" value="${tier.serviceCharge || ''}" oninput="updateVacationTemplateTier(${tier.id},'serviceCharge',this.value)"></div>
+      <div class="field"><label>VAT (%)</label><input type="number" min="0" value="${tier.vatPercent || ''}" oninput="updateVacationTemplateTier(${tier.id},'vatPercent',this.value)"></div>
+      <div class="field"><label>Discount (%)</label><input type="number" min="0" max="100" value="${tier.discountPercent || ''}" oninput="updateVacationTemplateTier(${tier.id},'discountPercent',this.value)"></div>
+      <div class="field"><label>Estimated total / person</label><div class="auto-profit-total"><b id="vacationTemplateTierTotal_${tier.id}">${fmt(vacationTemplateTotal(tier))}</b></div></div>
+    </div>
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:16px"><b>Hotel options for this category</b><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTemplateHotel(${tier.id})">➕ Add hotel</button></div>
+    <div>${tier.hotels.map(hotel => `<div class="vendor-item" style="margin-top:8px">
+      <div class="grid-3">
+        <div class="field"><label>City</label><input value="${escapeAttr(hotel.city)}" oninput="updateVacationTemplateHotel(${tier.id},${hotel.id},'city',this.value)"></div>
+        <div class="field"><label>Hotel name</label><input value="${escapeAttr(hotel.name)}" oninput="updateVacationTemplateHotel(${tier.id},${hotel.id},'name',this.value)"></div>
+        <div class="field"><label>Stars</label><input type="number" min="0" max="5" value="${hotel.star || ''}" oninput="updateVacationTemplateHotel(${tier.id},${hotel.id},'star',this.value)"></div>
+        <div class="field"><label>Details / alternative</label><input value="${escapeAttr(hotel.details)}" oninput="updateVacationTemplateHotel(${tier.id},${hotel.id},'details',this.value)"></div>
+        <div class="field"><label>&nbsp;</label><button type="button" class="btn btn-ghost btn-sm" onclick="removeVacationTemplateHotel(${tier.id},${hotel.id})">✕ Remove hotel</button></div>
+      </div>
+    </div>`).join('') || '<div class="cell-sub" style="padding:8px 0">No hotel options added.</div>'}</div>
+  </div>`).join('') || '<div class="cell-sub" style="padding:10px 0">Add at least one price category.</div>';
+}
+
+async function saveVacationCatalogTemplate() {
+  if (!isAdmin() || !vacationTemplateDraft) {
+    toast('Only an admin can save holiday catalog templates.', 'error');
+    return;
+  }
+  const errorEl = $('vacationTemplateError');
+  const title = strVal('vacationTemplateTitle').trim();
+  const destinations = strVal('vacationTemplateDestinations').trim();
+  const nights = Math.max(0, parseInt(strVal('vacationTemplateNights'), 10) || 0);
+  const days = Math.max(0, parseInt(strVal('vacationTemplateDays'), 10) || 0);
+  const minimumPeople = Number(strVal('vacationTemplateMinimumPeople'));
+  const availableFrom = strVal('vacationTemplateAvailableFrom');
+  const availableTo = strVal('vacationTemplateAvailableTo');
+  const errors = [];
+  if (!title) errors.push('Package title is required.');
+  if (!destinations) errors.push('Destination / location is required.');
+  if (nights < 1 || days < 1) errors.push('Enter valid trip nights and days.');
+  if (days > 60 || nights > 60) errors.push('Trip duration cannot exceed 60 days or nights.');
+  if (!Number.isInteger(minimumPeople) || minimumPeople < 1 || minimumPeople > 100) {
+    errors.push('Minimum people must be a whole number between 1 and 100.');
+  }
+  if (vacationTemplateDraft.itinerary.length > days) errors.push(`Remove extra itinerary days; the duration is ${days} days.`);
+  if (availableFrom && availableTo && availableFrom > availableTo) errors.push('Available-to date must be on or after available-from date.');
+  if (!vacationTemplateDraft.tiers.length) errors.push('Add at least one price category.');
+  vacationTemplateDraft.tiers.forEach((tier, index) => {
+    if (!tier.name.trim()) errors.push(`Enter a name for price category ${index + 1}.`);
+    if (!(Number(tier.pricePerPerson) > 0)) errors.push(`Enter a price greater than zero for ${tier.name || `category ${index + 1}`}.`);
+    tier.hotels.forEach((hotel, hotelIndex) => {
+      if ((hotel.city.trim() || hotel.name.trim()) && (!hotel.city.trim() || !hotel.name.trim())) {
+        errors.push(`Enter both city and hotel name for hotel ${hotelIndex + 1} in ${tier.name || `category ${index + 1}`}.`);
+      }
+    });
+  });
+  if (errors.length) {
+    errorEl.textContent = errors.join(' ');
+    errorEl.classList.add('act');
+    errorEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
+
+  const readLines = id => strVal(id).split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const template = {
+    ...vacationTemplateDraft,
+    id: vacationTemplateDraft.id || createVacationTemplateId(),
+    title,
+    destinations,
+    summary: strVal('vacationTemplateSummary').trim(),
+    nights,
+    days,
+    minimumPeople,
+    availableFrom,
+    availableTo,
+    flightIncluded: strVal('vacationTemplateFlightIncluded') === 'yes',
+    refundPolicy: strVal('vacationTemplateRefundPolicy').trim(),
+    hotelType: strVal('vacationTemplateHotelType').trim(),
+    suitableFor: readLines('vacationTemplateSuitableFor'),
+    features: readLines('vacationTemplateFeatures'),
+    gallery: readLines('vacationTemplateGallery'),
+    inclusions: readLines('vacationTemplateInclusions'),
+    exclusions: readLines('vacationTemplateExclusions'),
+    importantNotes: readLines('vacationTemplateImportantNotes'),
+    paymentPolicy: readLines('vacationTemplatePaymentPolicy'),
+    cancellationPolicy: readLines('vacationTemplateCancellationPolicy'),
+    itinerary: vacationTemplateDraft.itinerary.map((item, index) => ({
+      day: index + 1,
+      city: item.city.trim(),
+      title: item.title.trim(),
+      activities: item.activities.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
+    })),
+    tiers: vacationTemplateDraft.tiers.map(tier => ({
+      id: String(tier.id),
+      name: tier.name.trim(),
+      pricePerPerson: Math.max(0, Number(tier.pricePerPerson) || 0),
+      serviceCharge: Math.max(0, Number(tier.serviceCharge) || 0),
+      vatPercent: Math.max(0, Number(tier.vatPercent) || 0),
+      discountPercent: Math.max(0, Number(tier.discountPercent) || 0),
+      totalPerPerson: vacationTemplateTotal(tier),
+      hotels: tier.hotels.filter(hotel => hotel.city.trim() && hotel.name.trim()).map(hotel => ({
+        city: hotel.city.trim(),
+        name: hotel.name.trim(),
+        star: Math.min(5, Math.max(0, Number(hotel.star) || 0)),
+        details: hotel.details.trim()
+      }))
+    })),
+    createdAt: vacationTemplateDraft.createdAt || Date.now(),
+    updatedAt: Date.now()
+  };
+  errorEl.textContent = '';
+  errorEl.classList.remove('act');
+  showLoading('Saving holiday catalog template...');
+  try {
+    const settings = await dbGetSetting('settings') || {};
+    const templates = Array.isArray(settings.vacationTemplates) ? settings.vacationTemplates : [];
+    const index = templates.findIndex(item => String(item.id) === String(template.id));
+    if (index >= 0) templates[index] = template;
+    else templates.push(template);
+    await dbSaveSetting('settings', { ...settings, vacationTemplates: templates });
+    vacationCatalogTemplates = templates;
+    closeModal('vacationTemplateModal');
+    renderVacationCatalogTemplates();
+    toast(index >= 0 ? 'Holiday catalog template updated.' : 'Holiday catalog template saved.');
+  } catch (error) {
+    errorEl.textContent = 'Could not save holiday catalog template: ' + error.message;
+    errorEl.classList.add('act');
+    toast('Holiday catalog template save failed: ' + error.message, 'error');
+  } finally {
+    hideLoading();
+  }
+}
+
+function deleteVacationCatalogTemplate(id) {
+  if (!isAdmin()) {
+    toast('Only an admin can delete holiday catalog templates.', 'error');
+    return;
+  }
+  const template = vacationCatalogTemplates.find(item => String(item.id) === String(id));
+  if (!template) return;
+  confirmDelete(`Delete holiday template "${template.title || 'Untitled'}"?`, async () => {
+    try {
+      const settings = await dbGetSetting('settings') || {};
+      const templates = (Array.isArray(settings.vacationTemplates) ? settings.vacationTemplates : [])
+        .filter(item => String(item.id) !== String(id));
+      await dbSaveSetting('settings', { ...settings, vacationTemplates: templates });
+      vacationCatalogTemplates = templates;
+      renderVacationCatalogTemplates();
+      toast('Holiday catalog template deleted.', 'warning');
+    } catch (error) {
+      toast('Holiday catalog template delete failed: ' + error.message, 'error');
+    }
+  });
+}
+
+async function createVacationBookingFromTemplate(templateId, tierId) {
+  const template = vacationCatalogTemplates.find(item => String(item.id) === String(templateId));
+  const tier = template?.tiers?.find(item => String(item.id || item.name) === String(tierId));
+  if (!template || !tier) {
+    toast('The selected holiday template or price category could not be found.', 'error');
+    return;
+  }
+  if (!canDo('canCreatePackage')) {
+    toast('You do not have permission to create a booking.', 'error');
+    return;
+  }
+  closeModal('vacationCatalogModal');
+  closeModal('vacationTemplatePreviewModal');
+  await openVacationPackageModal();
+  $('vacationPackageName').value = `${template.title} · ${tier.name}`;
+  $('vacationTemplateSourceId').value = template.id;
+  $('vacationTemplateSourceTier').value = tier.name;
+  $('vacationReference').value = `Catalog: ${template.title} · ${tier.name}`;
+  $('vacationPaxAdult').value = Math.max(1, Number(template.minimumPeople) || 1);
+  $('vacationSpecialRequest').value = `Selected catalog tier: ${tier.name}. Catalog reference price is ${fmt(Number(tier.totalPerPerson) || vacationTemplateTotal(tier))} per person; final booking total will use actual supplier and hotel rates.`;
+  const templateNotes = [
+    template.summary || '',
+    ...(template.features || []).map(feature => `• ${feature}`),
+    `Suitable for: ${(template.suitableFor || []).join(', ') || 'All travelers'}`,
+    `Hotel type: ${template.hotelType || '—'}`,
+    ...(template.importantNotes || []).map(note => `Note: ${note}`),
+    ...(tier.hotels || []).map(hotel => `Hotel option · ${hotel.city}: ${hotel.name}${hotel.details ? ` (${hotel.details})` : ''}`),
+    `Available: ${template.availableFrom || '—'} to ${template.availableTo || '—'}`,
+    `Flight: ${template.flightIncluded ? 'Included' : 'Not Included'}`,
+    `Refund policy: ${template.refundPolicy || '—'}`
+  ].filter(Boolean);
+  vacationImportantNoteItems = makeVacationTextEntries(
+    templateNotes.length ? templateNotes : VACATION_DEFAULT_TEXT_ITEMS.importantNotes
+  );
+  vacationItineraryItems = (template.itinerary || []).map((item, index) => ({
+    id: ++vacationItineraryCounter,
+    day: index + 1,
+    date: '',
+    city: item.city || '',
+    cityAuto: false,
+    title: item.title || '',
+    description: (item.activities || []).join('\n')
+  }));
+  if (template.inclusions?.length) vacationInclusionItems = makeVacationTextEntries(template.inclusions);
+  if (template.exclusions?.length) vacationExclusionItems = makeVacationTextEntries(template.exclusions);
+  if (template.paymentPolicy?.length) vacationPaymentTermItems = makeVacationTextEntries(template.paymentPolicy);
+  vacationCancellationPolicyItems = makeVacationTextEntries(template.cancellationPolicy || []);
+  if (!vacationCancellationPolicyItems.length) vacationCancellationPolicyItems = [{ id: 1, text: '' }];
+  vacationTextItemCounter = Math.max(
+    0,
+    ...vacationInclusionItems.map(item => item.id),
+    ...vacationExclusionItems.map(item => item.id),
+    ...vacationImportantNoteItems.map(item => item.id),
+    ...vacationPaymentTermItems.map(item => item.id),
+    ...vacationCancellationPolicyItems.map(item => item.id)
+  );
+  renderVacationItinerary();
+  renderVacationTextItems('inclusions');
+  renderVacationTextItems('exclusions');
+  renderVacationTextItems('importantNotes');
+  renderVacationTextItems('paymentTerms');
+  renderVacationTextItems('cancellationPolicy');
+  updateVacationEstimate();
 }
