@@ -1060,7 +1060,7 @@ async function viewPackage(id) {
         <div class="right-actions">
           ${paymentCustomer && canRecordPayment ? `<button class="btn btn-secondary" onclick="openPaymentModal('customer', ${Number(paymentCustomer.id)}, ${Number(p.id)})">💰 Record Collection</button>` : ''}
           <button class="btn btn-secondary" onclick="sharePackageWhatsApp(${p.id})">📱 WhatsApp</button>
-          <button class="btn btn-green" onclick="printQuotation(${p.id})">🖨️ Quotation</button>
+          <button class="btn btn-green" onclick="printQuotation(${p.id})">${p.packageKind === 'vacation' ? '📄 Quotation / PDF' : '🖨️ Quotation'}</button>
           ${canEdit ? `<button class="btn btn-primary" onclick="this.closest('.modal-bg').remove(); editPackage(${p.id})">✏️ Edit</button>` : ''}
         </div>
       </div>

@@ -1399,11 +1399,21 @@ Cancellation within 24 hours: No refund</textarea></div>
   <div class="modal wide">
     <div class="modal-head"><div><span class="auto-package-kicker">MULTI-CITY PACKAGE BUILDER</span><h2 id="vacationPackageHeading">🏖️ Create Vacation Package</h2></div><button class="close-btn" onclick="closeModal('vacationPackageModal')">✕</button></div>
     <div class="modal-body">
-      <p class="auto-package-intro">একাধিক city stop, প্রতিটি hotel-এর আলাদা date/room/rate, flight, add-ons, installment schedule ও quotation terms দিয়ে package বানান। Vendor cost payable ledger-এ যাবে; collection payment ledger-এ থাকবে। Hotel overlap warning শুধু advisory—চূড়ান্ত availability vendor-এর সঙ্গে নিশ্চিত করুন।</p>
+      <div class="vacation-builder-intro">
+        <div><span class="auto-package-kicker">HOLIDAY PACKAGE WORKSPACE</span><p>একটি section করে package তৈরি করুন। Customer quotation, itinerary, hotels এবং terms একই জায়গায় গুছিয়ে রাখুন।</p></div>
+        <small>Supplier costs ও customer price আলাদা করে হিসাব হবে।</small>
+      </div>
+      <nav class="vacation-builder-stepper" aria-label="Vacation package progress">
+        <button type="button" class="vacation-builder-step is-active" data-step="1" aria-current="step" onclick="goToVacationBuilderStep(1)"><span>1</span><b>Basics</b></button>
+        <button type="button" class="vacation-builder-step" data-step="2" onclick="goToVacationBuilderStep(2)"><span>2</span><b>Stay</b></button>
+        <button type="button" class="vacation-builder-step" data-step="3" onclick="goToVacationBuilderStep(3)"><span>3</span><b>Services</b></button>
+        <button type="button" class="vacation-builder-step" data-step="4" onclick="goToVacationBuilderStep(4)"><span>4</span><b>Review</b></button>
+        <span class="vacation-builder-draft-status" id="vacationBuilderDraftStatus" aria-live="polite">Draft auto-save on</span>
+      </nav>
       <input id="vacationPackageEditId" type="hidden">
       <input id="vacationTemplateSourceId" type="hidden">
       <input id="vacationTemplateSourceTier" type="hidden">
-      <div class="section">
+      <div class="section" id="vacationOverviewSection" data-vacation-builder-step="1">
         <div class="section-header"><div class="left"><div class="num">1</div><h3>Trip & Customer</h3></div></div>
         <div class="section-body">
           <div class="grid-3">
@@ -1425,7 +1435,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           </div>
         </div>
       </div>
-      <div class="section">
+      <div class="section" id="vacationHotelsSection" data-vacation-builder-step="2">
         <div class="section-header"><div class="left"><div class="num">2</div><h3>City Stops & Hotels</h3><span class="count" id="vacationStopCount">0</span></div><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationStop()">➕ Add city stop</button></div>
         <div class="section-body">
           <div id="vacationStops"></div>
@@ -1434,7 +1444,7 @@ Cancellation within 24 hours: No refund</textarea></div>
           <div id="vacationHotelHint" class="auto-package-intro" role="status"></div>
         </div>
       </div>
-      <div class="section">
+      <div class="section" id="vacationServicesSection" data-vacation-builder-step="3">
         <div class="section-header"><div class="left"><div class="num">3</div><h3>Services &amp; Pricing</h3></div></div>
         <div class="section-body">
           <div class="vacation-subsection">
@@ -1481,46 +1491,47 @@ Cancellation within 24 hours: No refund</textarea></div>
           </div>
         </div>
       </div>
-      <div class="section">
-        <div class="section-header"><div class="left"><div class="num">4</div><h3>Itinerary &amp; Booking Details</h3></div></div>
+      <div class="section" id="vacationItinerarySection" data-vacation-builder-step="4">
+        <div class="section-header"><div class="left"><div class="num">4</div><h3>Day-by-day Itinerary</h3></div></div>
         <div class="section-body">
           <div class="vacation-inline-head vacation-itinerary-head">
             <div><b>Day-by-day itinerary</b><div class="cell-sub">Trip dates generate editable daily cards; drag to reorder.</div></div>
             <div class="vacation-inline-actions"><span class="count" id="vacationItineraryCount">0</span><button type="button" class="btn btn-secondary btn-sm" onclick="addVacationItineraryDay()">➕ Add day</button></div>
           </div>
           <div id="vacationItineraryList"></div>
-          <div class="grid-2 vacation-terms-grid">
-            <div class="vacation-edit-list">
-              <div class="vacation-edit-list-head"><div><h4>Package Inclusions</h4><small>Edit, remove, or add included services.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('inclusions')">➕ Add</button></div>
-              <div id="vacationInclusionsList" class="item-list-editable"></div>
-            </div>
-            <div class="vacation-edit-list">
-              <div class="vacation-edit-list-head"><div><h4>Package Exclusions</h4><small>Edit, remove, or add excluded services.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('exclusions')">➕ Add</button></div>
-              <div id="vacationExclusionsList" class="item-list-editable"></div>
-            </div>
-            <div class="vacation-edit-list vacation-important-notes">
-              <div class="vacation-edit-list-head"><div><h4>Important Notes</h4><small>These notes appear with the customer package details.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('importantNotes')">➕ Add</button></div>
-              <div id="vacationImportantNotesList" class="item-list-editable"></div>
-            </div>
-            <div class="vacation-terms-group">
-              <div class="vacation-terms-heading"><span>📋</span><div><h4>Terms and Policies</h4><small>Payment and cancellation terms shown on the quotation.</small></div></div>
-              <div class="grid-2 vacation-policy-grid">
-                <div class="vacation-edit-list">
-                  <div class="vacation-edit-list-head"><div><h4>Payment Policy</h4><small>Set the advance and accepted payment methods.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('paymentTerms')">➕ Add</button></div>
-                  <div id="vacationPaymentTermsList" class="item-list-editable"></div>
-                </div>
-                <div class="vacation-edit-list">
-                  <div class="vacation-edit-list-head"><div><h4>Cancellation Policy</h4><small>Add the cancellation and refund conditions.</small></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('cancellationPolicy')">➕ Add</button></div>
-                  <div id="vacationCancellationPolicyList" class="item-list-editable"></div>
-                </div>
-              </div>
-            </div>
+        </div>
+      </div>
+      <div class="section" data-vacation-builder-step="4">
+        <div class="section-header"><div class="left"><div class="num">5</div><h3>Package Inclusions</h3></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('inclusions')">➕ Add</button></div>
+        <div class="section-body"><div id="vacationInclusionsList" class="item-list-editable"></div></div>
+      </div>
+      <div class="section" data-vacation-builder-step="4">
+        <div class="section-header"><div class="left"><div class="num">6</div><h3>Package Exclusions</h3></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('exclusions')">➕ Add</button></div>
+        <div class="section-body"><div id="vacationExclusionsList" class="item-list-editable"></div></div>
+      </div>
+      <div class="section" data-vacation-builder-step="4">
+        <div class="section-header"><div class="left"><div class="num">7</div><h3>Important Notes</h3></div><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('importantNotes')">➕ Add</button></div>
+        <div class="section-body"><div id="vacationImportantNotesList" class="item-list-editable"></div></div>
+      </div>
+      <div class="section" data-vacation-builder-step="4">
+        <div class="section-header"><div class="left"><div class="num">8</div><h3>Terms and Policies</h3></div></div>
+        <div class="section-body">
+          <div class="vacation-policy-card vacation-policy-payment">
+            <div class="vacation-policy-heading"><h4>Payment Policy</h4><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('paymentTerms')">➕ Add</button></div>
+            <div id="vacationPaymentTermsList" class="item-list-editable"></div>
+          </div>
+          <div class="vacation-policy-card vacation-policy-cancellation">
+            <div class="vacation-policy-heading"><h4>Cancellation Policy</h4><button type="button" class="btn btn-secondary btn-xs" onclick="addVacationTextItem('cancellationPolicy')">➕ Add</button></div>
+            <div id="vacationCancellationPolicyList" class="item-list-editable"></div>
           </div>
         </div>
       </div>
       <div id="vacationPackageError" class="auto-package-error" role="alert"></div>
     </div>
-    <div class="modal-foot"><div class="auto-package-footnote">Availability warnings are advisory. Record actual collections through the payment ledger.</div><div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationPackageModal')">Cancel</button><button class="btn btn-secondary" onclick="saveVacationPackage(true)">💰 Save &amp; Record Collection</button><button class="btn btn-primary" onclick="saveVacationPackage()">💾 Save Vacation Package</button></div></div>
+    <div class="modal-foot">
+      <div class="left-actions"><button type="button" class="btn btn-danger" onclick="resetVacationPackageForm()">🔄 Reset</button><span class="auto-package-footnote">Hotel availability warnings are advisory.</span></div>
+      <div class="right-actions"><button class="btn btn-secondary" onclick="closeModal('vacationPackageModal')">Cancel</button><button class="btn btn-secondary" onclick="saveVacationPackage(true)">💰 Save &amp; Record Collection</button><button id="vacationPackageSaveBtn" class="btn btn-primary" onclick="saveVacationPackage()">💾 Save Package</button></div>
+    </div>
   </div>
 </div>
 

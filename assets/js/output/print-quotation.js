@@ -346,11 +346,22 @@ async function printQuotation(id) {
     return true;
   }).slice(0, p.days || 999);
 
-  const inclusions = dedupeTextItems(p.inclusions || []);
-  const exclusions = dedupeTextItems(p.exclusions || []);
-  const importantNotes = dedupeTextItems(p.importantNotes || []);
-  const paymentTerms = dedupeTextItems(p.paymentTerms || []);
-  const cancellationPolicyItems = dedupeTextItems(p.cancellationPolicyItems || []);
+  const toTextItems = value => Array.isArray(value)
+    ? value
+    : p.packageKind === 'vacation' && typeof value === 'string'
+      ? value.split(/\r?\n/).map(text => ({ text }))
+      : [];
+  const inclusions = dedupeTextItems(toTextItems(p.inclusions));
+  const exclusions = dedupeTextItems(toTextItems(p.exclusions));
+  const importantNotes = dedupeTextItems(toTextItems(p.importantNotes));
+  const paymentTerms = dedupeTextItems(toTextItems(p.paymentTerms));
+  const cancellationPolicySource = p.packageKind === 'vacation' &&
+    !toTextItems(p.cancellationPolicyItems).length
+    ? p.cancellationPolicy
+    : p.cancellationPolicyItems;
+  const cancellationPolicyItems = dedupeTextItems(
+    toTextItems(cancellationPolicySource)
+  );
 
   const docTitle = `${p.name || (p.packageKind === 'vacation' ? 'Vacation Package' : 'Umrah Package')} — ${p.nights || 0}N/${p.days || 0}D`;
 
@@ -506,6 +517,35 @@ async function printQuotation(id) {
       <div style="font-size:12px;font-weight:900;color:#18181b;margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid #f97316;text-transform:uppercase;letter-spacing:1px">✈ Flight Details</div>
       ${flightDetails}
     </div>` : '';
+  const vacationServices = (p.services || []).filter(item =>
+    item && (String(item.name || '').trim() || Number(item.price) > 0)
+  );
+  const vacationServicesHtml = p.packageKind === 'vacation' && vacationServices.length ? `
+    <div class="pdf-breakable" style="margin-top:18px">
+      <div style="font-size:12px;font-weight:900;color:#18181b;margin:18px 0 10px;padding-bottom:6px;border-bottom:2px solid #f97316;text-transform:uppercase;letter-spacing:1px">🧭 Activities &amp; Additional Services</div>
+      <table style="width:100%;border-collapse:collapse;font-size:10.5px;border:1px solid #e5e7eb">
+        <thead><tr style="background:#fff7ed">
+          <th style="padding:8px;text-align:left">Service</th>
+          <th style="padding:8px;text-align:left">Charge basis</th>
+          <th style="padding:8px;text-align:right">Rate</th>
+          <th style="padding:8px;text-align:right">Total</th>
+        </tr></thead>
+        <tbody>
+          ${vacationServices.map(item => {
+            const perPerson = item.priceType === 'per_person';
+            const rate = Math.max(0, Number(item.price) || 0);
+            const quantity = perPerson ? paxAdult + paxChild : 1;
+            const kind = { activity: 'Activity / Tour', transfer: 'Transfer', meal: 'Meal', service: 'Other service' }[item.kind] || 'Service';
+            return `<tr>
+              <td style="padding:8px;border-top:1px solid #e5e7eb"><strong>${esc(item.name || kind)}</strong><div style="margin-top:2px;color:#71717a;font-size:9px">${esc(kind)}</div></td>
+              <td style="padding:8px;border-top:1px solid #e5e7eb">${perPerson ? `Per person × ${quantity}` : 'Per group'}</td>
+              <td style="padding:8px;text-align:right;border-top:1px solid #e5e7eb;white-space:nowrap">${fmt(rate)}</td>
+              <td style="padding:8px;text-align:right;border-top:1px solid #e5e7eb;white-space:nowrap;font-weight:800">${fmt(rate * quantity)}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>
+    </div>` : '';
 
   const html = `<div class="modal-bg act" id="invoiceModal" style="background:#e8e8ec;backdrop-filter:none">
     <div class="modal" style="max-width:880px;border-radius:0">
@@ -550,6 +590,7 @@ async function printQuotation(id) {
             </table>
 
             ${flightDetailsHtml}
+            ${vacationServicesHtml}
 
             ${itineraryRows.length ? `
               <div style="font-size:12px;font-weight:900;color:#18181b;margin:18px 0 12px;padding-bottom:6px;border-bottom:2px solid #f97316;text-transform:uppercase;letter-spacing:1px">📅 Day-wise Itinerary</div>
@@ -599,7 +640,9 @@ async function printQuotation(id) {
               ` : ''}
               <div style="display:flex;justify-content:space-between;padding:8px 0;font-size:18px;font-weight:900;color:#18181b">
                 <span>${p.advanceAmount ? 'DUE AMOUNT' : 'GRAND TOTAL'}</span>
-                <span style="color:#ea580c">${fmt(p.dueAmount || p.grandTotal)}</span>
+                <span style="color:#ea580c">${fmt(p.packageKind === 'vacation'
+                  ? (p.dueAmount == null ? p.grandTotal : p.dueAmount)
+                  : (p.dueAmount || p.grandTotal))}</span>
               </div>
               <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0 2px;border-top:2px solid #f97316">
                 <span style="font-size:12px;font-weight:800;color:#71717a">Per Person</span>
@@ -652,7 +695,7 @@ async function downloadPDF() {
 
   const p = STORE.packages.find(x => x.id === currentViewPackageId);
   const safe = value => String(value || '').trim().replace(/[\/:*?"<>|]/g, '_').replace(/\s+/g, '_').slice(0, 100);
-  const fn = `${safe(p?.name || 'Umrah')}_${safe(p?.customerName || 'Customer')}.pdf`;
+  const fn = `${safe(p?.name || (p?.packageKind === 'vacation' ? 'Vacation_Package' : 'Umrah'))}_${safe(p?.customerName || 'Customer')}.pdf`;
 
   toast('Generating PDF...', 'info');
   try {

@@ -21,6 +21,9 @@ let vacationImportantNoteItems = [];
 let vacationPaymentTermItems = [];
 let vacationCancellationPolicyItems = [];
 let vacationTextItemCounter = 0;
+let vacationBuilderDraftSaveTimer = null;
+let vacationBuilderStepObserver = null;
+let vacationBuilderDraftStorageWarned = false;
 const VACATION_DEFAULT_TEXT_ITEMS = {
   inclusions: [
     'Accommodation in listed hotels or similar',
@@ -46,6 +49,11 @@ const VACATION_DEFAULT_TEXT_ITEMS = {
   ],
   paymentTerms: [
     '100% advance payment required to confirm the booking. Payment accepted via bank transfer or local gateway.'
+  ],
+  cancellationPolicy: [
+    '75% refund for cancellations 15+ days before departure.',
+    '50% refund for cancellations 7–14 days prior.',
+    'No refund within 6 days of departure.'
   ]
 };
 let vacationCatalogTemplates = [];
@@ -772,7 +780,8 @@ function renderVacationTextItems(kind) {
   if (!el) return;
   const items = getVacationTextItems(kind);
   el.innerHTML = items.length
-    ? items.map(item => `<div class="editable-item">
+    ? items.map((item, index) => `<div class="editable-item">
+        <span class="vacation-edit-number" aria-hidden="true">${index + 1}.</span>
         ${config.multiline
           ? `<textarea rows="2" oninput="updateVacationTextItem('${kind}',${item.id},this.value)" placeholder="${config.placeholder}">${esc(item.text)}</textarea>`
           : `<input type="text" value="${escapeAttr(item.text)}" oninput="updateVacationTextItem('${kind}',${item.id},this.value)" placeholder="${config.placeholder}">`}
@@ -816,12 +825,231 @@ function updateVacationEstimate() {
   if ($('vacationDue')) $('vacationDue').textContent = fmt(Math.max(0, total - paid));
 }
 
-async function openVacationPackageModal(packageData = null) {
+function getVacationBuilderDraftKey() {
+  const uid = window.firebaseAuth?.currentUser?.uid || '';
+  if (!uid) return '';
+  const editId = $('vacationPackageEditId')?.value || '';
+  const templateId = $('vacationTemplateSourceId')?.value || '';
+  const draftScope = editId ? `edit_${editId}` : templateId ? `template_${templateId}` : 'new';
+  return `vacation_builder_draft_${uid}_${draftScope}`;
+}
+
+function setVacationBuilderDraftStatus(message, state = 'saved') {
+  const status = $('vacationBuilderDraftStatus');
+  if (!status) return;
+  status.textContent = message;
+  status.dataset.state = state;
+}
+
+function bindVacationBuilderDraftAutosave() {
+  const modal = $('vacationPackageModal');
+  if (!modal || modal.dataset.draftAutosaveBound) return;
+  modal.addEventListener('input', scheduleVacationBuilderDraftSave);
+  modal.addEventListener('change', scheduleVacationBuilderDraftSave);
+  modal.addEventListener('click', event => {
+    if (event.target.closest('.section-body button, .section-header button')) {
+      scheduleVacationBuilderDraftSave();
+    }
+  });
+  modal.dataset.draftAutosaveBound = 'true';
+}
+
+function scheduleVacationBuilderDraftSave() {
+  if (vacationBuilderDraftSaveTimer) clearTimeout(vacationBuilderDraftSaveTimer);
+  setVacationBuilderDraftStatus('Saving draft…', 'saving');
+  vacationBuilderDraftSaveTimer = setTimeout(saveVacationBuilderDraft, 500);
+}
+
+function saveVacationBuilderDraft() {
+  vacationBuilderDraftSaveTimer = null;
+  const key = getVacationBuilderDraftKey();
+  const modal = $('vacationPackageModal');
+  if (!key || !modal) return;
+  const fields = {};
+  modal.querySelectorAll('input[id], select[id], textarea[id]').forEach(field => {
+    if (field.type === 'file') return;
+    fields[field.id] = field.type === 'checkbox' ? field.checked : field.value;
+  });
+  const snapshot = {
+    version: 1,
+    savedAt: Date.now(),
+    editingPackageId: $('vacationPackageEditId').value || '',
+    fields,
+    arrays: {
+      vacationAddonItems,
+      vacationCityStops,
+      vacationFlightItems,
+      vacationInstallments,
+      vacationItineraryItems,
+      vacationInclusionItems,
+      vacationExclusionItems,
+      vacationImportantNoteItems,
+      vacationPaymentTermItems,
+      vacationCancellationPolicyItems
+    },
+    itineraryStart: vacationItineraryStart,
+    itineraryDays: vacationItineraryDays
+  };
+  try {
+    sessionStorage.setItem(key, JSON.stringify(snapshot));
+    setVacationBuilderDraftStatus('Saved just now', 'saved');
+  } catch (error) {
+    console.warn('Vacation package draft auto-save failed:', error);
+    setVacationBuilderDraftStatus('Auto-save unavailable', 'error');
+    if (!vacationBuilderDraftStorageWarned) {
+      vacationBuilderDraftStorageWarned = true;
+      toast('Vacation draft auto-save is unavailable in this browser session.', 'error');
+    }
+  }
+}
+
+function clearVacationBuilderDraft() {
+  if (vacationBuilderDraftSaveTimer) clearTimeout(vacationBuilderDraftSaveTimer);
+  vacationBuilderDraftSaveTimer = null;
+  const key = getVacationBuilderDraftKey();
+  if (!key) return;
+  try {
+    sessionStorage.removeItem(key);
+    setVacationBuilderDraftStatus('Draft auto-save on', 'saved');
+  } catch (error) {
+    console.warn('Could not clear vacation package draft:', error);
+    toast('Could not clear the saved vacation draft.', 'error');
+  }
+}
+
+function restoreVacationBuilderDraft() {
+  const key = getVacationBuilderDraftKey();
+  if (!key) return false;
+  let raw;
+  try {
+    raw = sessionStorage.getItem(key);
+  } catch (error) {
+    console.warn('Could not read vacation package draft:', error);
+    toast('Could not read the saved vacation draft.', 'error');
+    return false;
+  }
+  if (!raw) return false;
+  let draft;
+  try {
+    draft = JSON.parse(raw);
+  } catch (error) {
+    console.warn('Saved vacation package draft is invalid:', error);
+    clearVacationBuilderDraft();
+    toast('The saved vacation draft could not be restored.', 'error');
+    return false;
+  }
+  const editId = $('vacationPackageEditId').value || '';
+  if (draft.version !== 1 || !draft.fields || !draft.arrays ||
+      String(draft.editingPackageId || '') !== String(editId)) {
+    clearVacationBuilderDraft();
+    toast('The saved vacation draft is no longer compatible.', 'warning');
+    return false;
+  }
+  if (!confirm('An unsaved vacation package draft was found. Restore it?')) {
+    clearVacationBuilderDraft();
+    return false;
+  }
+  const draftItems = keyName => Array.isArray(draft.arrays[keyName]) ? draft.arrays[keyName] : [];
+  vacationAddonItems = draftItems('vacationAddonItems');
+  vacationCityStops = draftItems('vacationCityStops');
+  vacationFlightItems = draftItems('vacationFlightItems');
+  vacationInstallments = draftItems('vacationInstallments');
+  vacationItineraryItems = draftItems('vacationItineraryItems');
+  vacationInclusionItems = draftItems('vacationInclusionItems');
+  vacationExclusionItems = draftItems('vacationExclusionItems');
+  vacationImportantNoteItems = draftItems('vacationImportantNoteItems');
+  vacationPaymentTermItems = draftItems('vacationPaymentTermItems');
+  vacationCancellationPolicyItems = draftItems('vacationCancellationPolicyItems');
+  vacationAddonCounter = Math.max(0, ...vacationAddonItems.map(item => Number(item.id) || 0));
+  vacationStopCounter = Math.max(0, ...vacationCityStops.map(item => Number(item.id) || 0));
+  vacationFlightCounter = Math.max(0, ...vacationFlightItems.map(item => Number(item.id) || 0));
+  vacationInstallmentCounter = Math.max(0, ...vacationInstallments.map(item => Number(item.id) || 0));
+  vacationItineraryCounter = Math.max(0, ...vacationItineraryItems.map(item => Number(item.id) || 0));
+  vacationTextItemCounter = Math.max(
+    0,
+    ...vacationInclusionItems.map(item => Number(item.id) || 0),
+    ...vacationExclusionItems.map(item => Number(item.id) || 0),
+    ...vacationImportantNoteItems.map(item => Number(item.id) || 0),
+    ...vacationPaymentTermItems.map(item => Number(item.id) || 0),
+    ...vacationCancellationPolicyItems.map(item => Number(item.id) || 0)
+  );
+  vacationItineraryStart = draft.itineraryStart || '';
+  vacationItineraryDays = Number.isInteger(draft.itineraryDays) ? draft.itineraryDays : -1;
+  Object.entries(draft.fields).forEach(([id, value]) => {
+    if (id === 'vacationSalesOwner') return;
+    const field = $(id);
+    if (!field || field.type === 'file') return;
+    if (field.type === 'checkbox') field.checked = value === true;
+    else field.value = value;
+  });
+  refreshVacationPackageOptions();
+  renderVacationStops();
+  syncVacationItineraryDays();
+  renderVacationFlights();
+  renderVacationAddons();
+  renderVacationInstallments();
+  renderVacationTextItems('inclusions');
+  renderVacationTextItems('exclusions');
+  renderVacationTextItems('importantNotes');
+  renderVacationTextItems('paymentTerms');
+  renderVacationTextItems('cancellationPolicy');
+  updateVacationEstimate();
+  setVacationBuilderDraftStatus('Draft restored', 'saved');
+  toast('Unsaved vacation package draft restored.', 'info');
+  return true;
+}
+
+function setActiveVacationBuilderStep(step) {
+  document.querySelectorAll('#vacationPackageModal .vacation-builder-step').forEach(button => {
+    const active = Number(button.dataset.step) === Number(step);
+    button.classList.toggle('is-active', active);
+    button.classList.toggle('is-done', Number(button.dataset.step) < Number(step));
+    if (active) button.setAttribute('aria-current', 'step');
+    else button.removeAttribute('aria-current');
+  });
+}
+
+function goToVacationBuilderStep(step) {
+  const section = document.querySelector(`#vacationPackageModal [data-vacation-builder-step="${Number(step)}"]`);
+  const body = $('vacationPackageModal')?.querySelector('.modal-body');
+  if (!section || !body) return;
+  setActiveVacationBuilderStep(step);
+  const top = section.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 12;
+  const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  body.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' });
+}
+
+function setupVacationBuilderStepper() {
+  const modalBody = document.querySelector('#vacationPackageModal .modal-body');
+  if (!modalBody || !('IntersectionObserver' in window)) return;
+  if (vacationBuilderStepObserver) vacationBuilderStepObserver.disconnect();
+  vacationBuilderStepObserver = new IntersectionObserver(entries => {
+    const visible = entries.filter(entry => entry.isIntersecting)
+      .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+    if (visible) setActiveVacationBuilderStep(visible.target.dataset.vacationBuilderStep);
+  }, { root: modalBody, rootMargin: '-40px 0px -65% 0px', threshold: 0 });
+  modalBody.querySelectorAll('[data-vacation-builder-step]').forEach(section => vacationBuilderStepObserver.observe(section));
+}
+
+async function resetVacationPackageForm() {
+  if (!confirm('Reset all unsaved Vacation package changes?')) return;
+  const editId = $('vacationPackageEditId').value;
+  const packageData = editId ? STORE.packages.find(pkg => String(pkg.id) === String(editId)) : null;
+  if (editId && !packageData) {
+    toast('The package being edited could not be found; the form was not reset.', 'error');
+    return;
+  }
+  clearVacationBuilderDraft();
+  await openVacationPackageModal(packageData, { skipDraftRestore: true });
+}
+
+async function openVacationPackageModal(packageData = null, options = {}) {
   const pkg = packageData && typeof packageData === 'object' ? packageData : null;
   if (!canDo(pkg ? 'canEditPackage' : 'canCreatePackage')) {
     toast('You do not have permission to create or edit packages.', 'error');
-    return;
+    return null;
   }
+  if (vacationBuilderDraftSaveTimer) saveVacationBuilderDraft();
   if (vacationItinerarySortable) {
     try { vacationItinerarySortable.destroy(); } catch (error) { console.warn('Vacation itinerary sortable cleanup failed:', error); }
     vacationItinerarySortable = null;
@@ -851,6 +1079,8 @@ async function openVacationPackageModal(packageData = null) {
   vacationPaymentTermItems = makeVacationTextEntries(
     initialTextItems('paymentTerms', VACATION_DEFAULT_TEXT_ITEMS.paymentTerms)
   );
+  const hasSavedCancellationPolicy = Array.isArray(pkg?.cancellationPolicyItems) ||
+    (typeof pkg?.cancellationPolicy === 'string' && Boolean(pkg.cancellationPolicy.trim()));
   vacationCancellationPolicyItems = makeVacationTextEntries(pkg?.cancellationPolicyItems || []);
   if (!vacationCancellationPolicyItems.length && pkg?.cancellationPolicy) {
     vacationCancellationPolicyItems = makeVacationTextEntries(
@@ -867,9 +1097,11 @@ async function openVacationPackageModal(packageData = null) {
     ...vacationCancellationPolicyItems.map(item => item.id)
   );
   $('vacationPackageEditId').value = pkg?.id || '';
-  $('vacationTemplateSourceId').value = pkg?.vacationTemplateId || '';
-  $('vacationTemplateSourceTier').value = pkg?.vacationTemplateTier || '';
+  $('vacationTemplateSourceId').value = pkg?.vacationTemplateId || options.templateId || '';
+  $('vacationTemplateSourceTier').value = pkg?.vacationTemplateTier || options.templateTier || '';
   $('vacationPackageHeading').textContent = pkg ? '✏️ Edit Vacation Package' : '🏖️ Create Vacation Package';
+  $('vacationPackageSaveBtn').textContent = pkg ? '💾 Update Package' : '💾 Save Package';
+  setVacationBuilderDraftStatus('Draft auto-save on', 'saved');
   populateSalesOwnerSelect('vacationSalesOwner', pkg?.salesOwnerId || pkg?.userId || '', Boolean(pkg));
   $('vacationPackageName').value = pkg?.name || '';
   $('vacationCustomerName').value = pkg?.customerName || '';
@@ -918,10 +1150,33 @@ async function openVacationPackageModal(packageData = null) {
   try {
     const settings = await dbGetSetting('settings') || {};
     $('vacationVatPercent').value = pkg?.vatPercent ?? settings.vatPercent ?? 0;
+    if (!pkg && typeof settings.defaultNotes === 'string' && settings.defaultNotes.trim()) {
+      const defaultNotes = settings.defaultNotes.split(/\r?\n/).map(text => text.trim()).filter(Boolean);
+      vacationImportantNoteItems = makeVacationTextEntries([
+        ...VACATION_DEFAULT_TEXT_ITEMS.importantNotes,
+        ...defaultNotes.filter(text => !VACATION_DEFAULT_TEXT_ITEMS.importantNotes.includes(text))
+      ]);
+    }
+    if (!hasSavedCancellationPolicy) {
+      vacationCancellationPolicyItems = makeVacationTextEntries(
+        VACATION_DEFAULT_TEXT_ITEMS.cancellationPolicy
+      );
+    }
   } catch (error) {
     toast('Could not load VAT settings: ' + error.message, 'error');
     $('vacationVatPercent').value = pkg?.vatPercent ?? 0;
+    if (!hasSavedCancellationPolicy) {
+      vacationCancellationPolicyItems = makeVacationTextEntries(VACATION_DEFAULT_TEXT_ITEMS.cancellationPolicy);
+    }
   }
+  vacationTextItemCounter = Math.max(
+    vacationTextItemCounter,
+    ...vacationInclusionItems.map(item => item.id),
+    ...vacationExclusionItems.map(item => item.id),
+    ...vacationImportantNoteItems.map(item => item.id),
+    ...vacationPaymentTermItems.map(item => item.id),
+    ...vacationCancellationPolicyItems.map(item => item.id)
+  );
   refreshVacationPackageOptions();
   if (!vacationCityStops.length) vacationCityStops.push(newVacationStop());
   renderVacationStops();
@@ -936,7 +1191,12 @@ async function openVacationPackageModal(packageData = null) {
   renderVacationTextItems('paymentTerms');
   renderVacationTextItems('cancellationPolicy');
   updateVacationEstimate();
+  setActiveVacationBuilderStep(1);
   openModal('vacationPackageModal');
+  bindVacationBuilderDraftAutosave();
+  const restoredDraft = options.skipDraftRestore ? false : restoreVacationBuilderDraft();
+  setupVacationBuilderStepper();
+  return restoredDraft;
 }
 
 function vacationRoomAssignments(adults, children, count, roomType, nights, sellRate, vendorRate) {
@@ -1288,6 +1548,7 @@ async function saveVacationPackage(collectAfterSave = false) {
         `${previous ? 'Updated' : 'Created'} ${packageData.name || 'vacation package'} · ${status}`);
     }
     STORE.packages = await dbGetAll(STORES.packages);
+    clearVacationBuilderDraft();
     hideLoading();
     closeModal('vacationPackageModal');
     renderPackages();
@@ -1801,7 +2062,8 @@ async function createVacationBookingFromTemplate(templateId, tierId) {
   }
   closeModal('vacationCatalogModal');
   closeModal('vacationTemplatePreviewModal');
-  await openVacationPackageModal();
+  const restoredDraft = await openVacationPackageModal(null, { templateId, templateTier: tier.name });
+  if (restoredDraft !== false) return;
   $('vacationPackageName').value = `${template.title} · ${tier.name}`;
   $('vacationTemplateSourceId').value = template.id;
   $('vacationTemplateSourceTier').value = tier.name;
@@ -1834,8 +2096,9 @@ async function createVacationBookingFromTemplate(templateId, tierId) {
   if (template.inclusions?.length) vacationInclusionItems = makeVacationTextEntries(template.inclusions);
   if (template.exclusions?.length) vacationExclusionItems = makeVacationTextEntries(template.exclusions);
   if (template.paymentPolicy?.length) vacationPaymentTermItems = makeVacationTextEntries(template.paymentPolicy);
-  vacationCancellationPolicyItems = makeVacationTextEntries(template.cancellationPolicy || []);
-  if (!vacationCancellationPolicyItems.length) vacationCancellationPolicyItems = [{ id: 1, text: '' }];
+  if (template.cancellationPolicy?.length) {
+    vacationCancellationPolicyItems = makeVacationTextEntries(template.cancellationPolicy);
+  }
   vacationTextItemCounter = Math.max(
     0,
     ...vacationInclusionItems.map(item => item.id),
