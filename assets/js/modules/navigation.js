@@ -111,6 +111,9 @@ async function nav(page, el) {
   document.querySelectorAll('.page').forEach(p => p.classList.remove('act'));
   const pg = $('page-' + page);
   if (pg) pg.classList.add('act');
+  if (typeof setWinterDashboardActive === 'function') {
+    setWinterDashboardActive(Boolean(pg));
+  }
   const accountsResetButton = $('accountsResetButton');
   if (accountsResetButton) {
     accountsResetButton.style.display = page === 'accounts' && isAdmin() ? 'inline-flex' : 'none';

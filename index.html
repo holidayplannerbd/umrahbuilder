@@ -36,6 +36,7 @@
 <link rel="stylesheet" href="assets/css/responsive.css?v=20261207-mobile-nav">
 <link rel="stylesheet" href="assets/css/tasks.css">
 <link rel="stylesheet" href="assets/css/builder-fix.css">
+<link rel="stylesheet" href="assets/css/winter-effects.css?v=20261213-header-trim">
 </head>
 <body>
 
@@ -175,6 +176,49 @@
   <!-- ============ MAIN ============ -->
   <main class="mn">
     <div class="topbar">
+      <div class="winter-header-trim" id="winterHeaderTrim" aria-hidden="true">
+        <svg viewBox="0 0 1440 118" preserveAspectRatio="none" role="presentation">
+          <defs>
+            <linearGradient id="winterHeaderPine" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0" stop-color="#72805a"/>
+              <stop offset=".5" stop-color="#40553a"/>
+              <stop offset="1" stop-color="#263b2b"/>
+            </linearGradient>
+            <radialGradient id="winterHeaderGold" cx="30%" cy="24%" r="76%">
+              <stop offset="0" stop-color="#fff0c1"/>
+              <stop offset=".38" stop-color="#d8bd83"/>
+              <stop offset="1" stop-color="#92744b"/>
+            </radialGradient>
+            <g id="winterHeaderSprig" fill="none" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M-16-5C37 10 80 37 128 62s68 32 112 39" stroke="#755d3c" stroke-width="2.3"/>
+              <path d="M5 1-10-14m29 23L6-12m25 20L17-10m29 21L34-9m28 24L52-5m30 23L69-1m30 27L90 3m30 32-6-25m28 41 2-23m21 37 9-20m17 29 13-16"
+                stroke="url(#winterHeaderPine)" stroke-width="4"/>
+              <path d="M14 5-1 16m35-8L13 22m41-12L32 29m44-8L51 36m45-7L70 43m43-3L88 52m39 0-17 13m41 1-16 13m38 0-12 14m36-5-7 12"
+                stroke="#40583a" stroke-width="3.2"/>
+              <path d="M31 9 23-3m29 18 2-17m30 27L78 11m31 29 6-18m27 30 8-17m22 31 12-15"
+                stroke="#94a078" stroke-width="1.5" opacity=".78"/>
+            </g>
+          </defs>
+          <g class="winter-header-sprigs">
+            <use href="#winterHeaderSprig" transform="translate(-8 4) rotate(4) scale(1.02)"/>
+            <use href="#winterHeaderSprig" transform="translate(82 -10) rotate(-5) scale(.82)"/>
+            <use href="#winterHeaderSprig" transform="translate(1448 0) scale(-.78 .82) rotate(4)"/>
+          </g>
+          <g class="winter-header-ornaments" fill="none" stroke="#b89960" stroke-width="1.2">
+            <path d="M78 20v28M127 39v24M1362 22v31"/>
+            <path d="M73 47h10v4H73zM122 62h10v4h-10zM1357 50h10v4h-10z" fill="#c5a770"/>
+            <circle cx="78" cy="61" r="8" fill="url(#winterHeaderGold)"/>
+            <circle cx="127" cy="76" r="6" fill="url(#winterHeaderGold)"/>
+            <circle cx="1362" cy="65" r="8" fill="url(#winterHeaderGold)"/>
+            <path d="M75 60q3-4 6 0" stroke="#fff4d2" opacity=".8"/>
+            <path d="M1360 64q3-4 5 0" stroke="#fff4d2" opacity=".8"/>
+          </g>
+          <g class="winter-header-stars" fill="#d2b778">
+            <path d="m205 72 3 8 8 3-8 3-3 8-3-8-8-3 8-3z" opacity=".8"/>
+            <path d="m1310 42 2 5 5 2-5 2-2 5-2-5-5-2 5-2z" opacity=".62"/>
+          </g>
+        </svg>
+      </div>
       <button type="button" class="icon-btn mobile-menu-toggle" id="mobileNavToggle" onclick="toggleMobileNav()" aria-label="Open navigation menu" aria-controls="mainSidebar" aria-expanded="false" title="Open menu">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg>
       </button>
@@ -188,6 +232,9 @@
           <input type="search" placeholder="Search all records · Ctrl+K" id="globalSearch" readonly onclick="openGlobalSearch()" aria-label="Open global search">
         </div>
         <button type="button" class="icon-btn global-search-mobile" onclick="openGlobalSearch()" aria-label="Search all records" title="Search all records">⌕</button>
+        <button type="button" class="winter-effect-toggle" id="winterEffectToggle" onclick="toggleWinterDashboardEffect()" aria-pressed="true" hidden>
+          <span class="winter-toggle-snowflake" aria-hidden="true">❄</span><span id="winterEffectToggleLabel">Snow on</span><span class="winter-toggle-indicator" aria-hidden="true"></span>
+        </button>
         <div class="notification-wrapper">
           <button class="icon-btn notification-btn" id="notificationBtn" onclick="toggleNotifications(event)" title="Notifications">🔔<span class="notification-badge" id="notifBadge" style="display:none">0</span></button>
           <div class="notification-panel" id="notificationPanel">
@@ -211,6 +258,9 @@
     </div>
     <!-- ============ DASHBOARD ============ -->
     <div class="page act" id="page-dashboard">
+      <canvas id="winterDashboardCanvas" aria-hidden="true"></canvas>
+      <div class="winter-fog-layer winter-fog-layer1" id="winterFogLayer1" aria-hidden="true"></div>
+      <div class="winter-fog-layer winter-fog-layer2" id="winterFogLayer2" aria-hidden="true"></div>
       <div class="section-head">
         <h2>Highlights</h2>
         <div class="dashboard-head-actions">
@@ -2438,6 +2488,7 @@ Cancellation within 24 hours: No refund</textarea></div>
 
 <!-- 5. PAGES -->
 <script defer src="assets/js/pages/dashboard.js"></script>
+<script defer src="assets/js/modules/winter-effects.js?v=20261213-header-trim"></script>
 <script defer src="assets/js/pages/analytics.js"></script>
 <script defer src="assets/js/pages/packages.js"></script>
 <script defer src="assets/js/pages/followups.js"></script>
