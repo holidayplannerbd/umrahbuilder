@@ -157,7 +157,7 @@ async function init() {
     }
     
     document.body.classList.add('app-ready');
-    if (typeof toast === 'function') toast('✅ Umrah Builder ready');
+    if (typeof toast === 'function') toast('✅ Package Builder ready');
   } catch (e) {
     console.error('Init failed:', e);
     document.body.classList.add('app-ready');

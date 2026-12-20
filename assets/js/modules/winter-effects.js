@@ -15,6 +15,63 @@ const winterDashboardEffect = {
   storageWarningShown: false
 };
 
+function getHolidayTreePreferenceKey() {
+  const uid = window.firebaseAuth?.currentUser?.uid;
+  return uid ? `umrah_holiday_tree_${uid}` : '';
+}
+
+function isHolidayTreeEnabled() {
+  const key = getHolidayTreePreferenceKey();
+  if (!key) return true;
+  try {
+    return localStorage.getItem(key) !== 'off';
+  } catch (error) {
+    console.warn('Could not read the holiday tree preference:', error);
+    return true;
+  }
+}
+
+function updateHolidayTreeToggle() {
+  const button = document.getElementById('holidayTreeToggle');
+  const label = document.getElementById('holidayTreeToggleLabel');
+  const trees = document.querySelectorAll('.holiday-tree-overlay');
+  if (!button || !label || !trees.length) return;
+
+  const available = Boolean(getHolidayTreePreferenceKey());
+  const enabled = available && isHolidayTreeEnabled();
+  button.hidden = !available;
+  button.setAttribute('aria-pressed', String(enabled));
+  button.title = 'Show or hide the festive tree on every page.';
+  label.textContent = `Tree ${enabled ? 'on' : 'off'}`;
+  trees.forEach(tree => {
+    tree.hidden = !enabled;
+  });
+}
+
+function mountHolidayDecorFooter() {
+  const footer = document.getElementById('holidayDecorFooter');
+  if (!footer) {
+    console.error('Holiday decoration footer is missing.');
+    return;
+  }
+  document.querySelectorAll('.holiday-tree-overlay, .holiday-nativity-scene')
+    .forEach(decoration => footer.appendChild(decoration));
+}
+
+function toggleHolidayTree() {
+  const key = getHolidayTreePreferenceKey();
+  if (!key) return;
+
+  const enabled = !isHolidayTreeEnabled();
+  try {
+    localStorage.setItem(key, enabled ? 'on' : 'off');
+  } catch (error) {
+    console.warn('Could not save the holiday tree preference:', error);
+    if (typeof toast === 'function') toast('Tree preference could not be saved.', 'error');
+  }
+  updateHolidayTreeToggle();
+}
+
 function isWinterEffectSeason(date = new Date()) {
   const month = date.getMonth();
   return month === 10 || month === 11 || month === 0 || month === 1;
@@ -51,6 +108,7 @@ function setWinterEffectPreference(enabled) {
 }
 
 function updateWinterEffectToggle() {
+  updateHolidayTreeToggle();
   const button = document.getElementById('winterEffectToggle');
   const label = document.getElementById('winterEffectToggleLabel');
   if (!button || !label) return;
@@ -233,6 +291,8 @@ function setWinterDashboardActive(isActive) {
   const shouldRun = Boolean(isActive && window.firebaseAuth?.currentUser &&
     isWinterEffectSeason() && isWinterEffectEnabled() &&
     !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  const decorFooter = document.getElementById('holidayDecorFooter');
+  if (decorFooter) decorFooter.classList.toggle('is-snowing', shouldRun);
   updateWinterEffectToggle();
   if (!shouldRun) {
     if (state.active) stopWinterDashboardEffect();
@@ -275,3 +335,516 @@ document.addEventListener('visibilitychange', () => {
 window.matchMedia?.('(prefers-reduced-motion: reduce)').addEventListener?.('change', () => {
   setWinterDashboardActive(Boolean(document.querySelector('.page.act')));
 });
+
+function mountMjolnirImpact() {
+  const layer = document.getElementById('mjolnirImpactLayer');
+  const hammer = document.getElementById('mjolnirImpactHammer');
+  const art = layer?.querySelector('.mjolnir-impact-art');
+  const grab = document.getElementById('mjolnirHammerGrab');
+  const canvas = document.getElementById('mjolnirLightningCanvas');
+  const groundCrack = layer?.querySelector('.mjolnir-ground-crack');
+  if (!layer || !hammer || !art || !grab || !canvas || !groundCrack) {
+    console.error('Mjolnir impact layer is missing required elements.');
+    return;
+  }
+
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const controller = new AbortController();
+  const state = {
+    started: false,
+    dragging: false,
+    pointerId: null,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastAt: 0,
+    velocityY: 0,
+    x: 0,
+    y: 0,
+    rotation: 0,
+    upwardThrowAttempts: 0,
+    throwing: false,
+    falling: false,
+    resisting: false,
+    respawnDue: false,
+    context: null,
+    readyObserver: null,
+    unmountObserver: null,
+    timers: new Set(),
+    frames: new Set(),
+    wobbleTimer: null,
+    throwFallback: null,
+    resistanceFallback: null,
+    fallFallback: null,
+    slipTimer: null,
+    cleaned: false
+  };
+
+  function schedule(callback, delay) {
+    const timer = window.setTimeout(() => {
+      state.timers.delete(timer);
+      if (!state.cleaned) callback();
+    }, delay);
+    state.timers.add(timer);
+    return timer;
+  }
+
+  function clearScheduled(timer) {
+    if (timer === null) return;
+    window.clearTimeout(timer);
+    state.timers.delete(timer);
+  }
+
+  function requestFrame(callback) {
+    const frame = window.requestAnimationFrame(() => {
+      state.frames.delete(frame);
+      if (!state.cleaned) callback();
+    });
+    state.frames.add(frame);
+    return frame;
+  }
+
+  function canAnimate() {
+    return !reducedMotion?.matches && window.innerWidth > 480;
+  }
+
+  function clearLightning() {
+    if (!state.context) return;
+    state.context.clearRect(0, 0, canvas.width, canvas.height);
+  }
+
+  function drawBolt(context, width, height) {
+    const edge = Math.floor(Math.random() * 4);
+    const start = edge === 0 ? { x: Math.random() * width, y: 0 }
+      : edge === 1 ? { x: width, y: Math.random() * height }
+      : edge === 2 ? { x: Math.random() * width, y: height }
+      : { x: 0, y: Math.random() * height };
+    const end = { x: Math.random() * width, y: Math.random() * height };
+    const dx = end.x - start.x;
+    const dy = end.y - start.y;
+    const length = Math.max(1, Math.hypot(dx, dy));
+    const points = [start];
+    const segments = 11;
+    for (let index = 1; index < segments; index++) {
+      const progress = index / segments;
+      const offset = (Math.random() - .5) * Math.min(100, width * .12);
+      points.push({
+        x: start.x + dx * progress - dy / length * offset,
+        y: start.y + dy * progress + dx / length * offset
+      });
+    }
+    points.push(end);
+
+    context.save();
+    context.lineCap = 'round';
+    context.lineJoin = 'round';
+    context.beginPath();
+    context.moveTo(points[0].x, points[0].y);
+    points.slice(1).forEach(point => context.lineTo(point.x, point.y));
+    context.strokeStyle = 'rgba(95, 190, 255, .72)';
+    context.lineWidth = 3;
+    context.shadowColor = 'rgba(105, 202, 255, .9)';
+    context.shadowBlur = 14;
+    context.stroke();
+    context.beginPath();
+    context.moveTo(points[0].x, points[0].y);
+    points.slice(1).forEach(point => context.lineTo(point.x, point.y));
+    context.strokeStyle = 'rgba(240, 251, 255, .92)';
+    context.lineWidth = 1.1;
+    context.shadowBlur = 4;
+    context.stroke();
+
+    if (points.length > 6 && Math.random() > .35) {
+      const branch = points[5];
+      context.beginPath();
+      context.moveTo(branch.x, branch.y);
+      context.lineTo(branch.x + (Math.random() - .5) * 90, branch.y + 35 + Math.random() * 80);
+      context.strokeStyle = 'rgba(174, 226, 255, .66)';
+      context.lineWidth = 1;
+      context.shadowBlur = 6;
+      context.stroke();
+    }
+    context.restore();
+  }
+
+  function drawLightningBurst(brief = false) {
+    if (!canAnimate()) return;
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    const ratio = Math.min(1.5, window.devicePixelRatio || 1);
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    state.context = canvas.getContext('2d');
+    if (!state.context) {
+      console.error('Mjolnir lightning could not create a 2D canvas context.');
+      return;
+    }
+    state.context.setTransform(ratio, 0, 0, ratio, 0, 0);
+
+    const flashes = brief ? [0] : [0, 82, 168];
+    flashes.forEach((delay, flashIndex) => {
+      schedule(() => {
+        clearLightning();
+        const boltCount = brief ? 1 : (flashIndex === 1 ? 2 : 1 + Math.floor(Math.random() * 2));
+        for (let index = 0; index < boltCount; index++) drawBolt(state.context, width, height);
+      }, delay);
+      schedule(clearLightning, delay + (brief ? 72 : 54));
+    });
+  }
+
+  function triggerImpact() {
+    if (!canAnimate()) return;
+    layer.classList.add('is-flashing');
+    drawLightningBurst();
+    document.body.classList.add('mjolnir-impact-shake');
+    schedule(() => {
+      layer.classList.remove('is-flashing');
+      document.body.classList.remove('mjolnir-impact-shake');
+    }, 200);
+  }
+
+  function triggerResistanceSpark() {
+    if (!canAnimate()) return;
+    layer.classList.add('is-sparking');
+    drawLightningBurst(true);
+    document.body.classList.add('mjolnir-impact-shake');
+    schedule(() => {
+      layer.classList.remove('is-sparking');
+      document.body.classList.remove('mjolnir-impact-shake');
+    }, 150);
+  }
+
+  function startDropCycle() {
+    if (state.cleaned || !canAnimate()) return;
+    state.respawnDue = false;
+    state.upwardThrowAttempts = 0;
+    state.throwing = false;
+    state.falling = false;
+    state.resisting = false;
+    clearScheduled(state.slipTimer);
+    state.slipTimer = null;
+    clearScheduled(state.fallFallback);
+    state.fallFallback = null;
+    hammer.hidden = false;
+    layer.hidden = false;
+    layer.classList.remove(
+      'is-landed', 'is-dropping', 'is-falling', 'is-resisting',
+      'is-ascending', 'is-flashing', 'is-sparking', 'is-visible'
+    );
+    hammer.classList.remove('is-dragging');
+    art.classList.remove('is-wobbling');
+    hammer.style.setProperty('--hammer-x', '0px');
+    hammer.style.setProperty('--hammer-y', '0px');
+    art.style.setProperty('--hammer-rotation', '0deg');
+    state.x = 0;
+    state.y = 0;
+    state.rotation = 0;
+    clearLightning();
+
+    requestFrame(() => {
+      layer.classList.add('is-visible');
+      requestFrame(() => layer.classList.add('is-dropping'));
+    });
+  }
+
+  function startWobble() {
+    clearScheduled(state.wobbleTimer);
+    art.classList.remove('is-wobbling');
+    requestFrame(() => art.classList.add('is-wobbling'));
+    state.wobbleTimer = schedule(() => {
+      art.classList.remove('is-wobbling');
+      state.wobbleTimer = null;
+    }, 720);
+  }
+
+  function finishResistance() {
+    if (!state.resisting) return;
+    state.resisting = false;
+    clearScheduled(state.resistanceFallback);
+    state.resistanceFallback = null;
+    state.x = 0;
+    state.y = 0;
+    state.rotation = 0;
+    hammer.style.setProperty('--hammer-x', '0px');
+    hammer.style.setProperty('--hammer-y', '0px');
+    art.style.setProperty('--hammer-rotation', '0deg');
+    layer.classList.remove('is-resisting');
+    layer.classList.add('is-landed');
+  }
+
+  function resistThrow() {
+    if (!layer.classList.contains('is-landed') || state.resisting || state.falling) return;
+    state.resisting = true;
+    clearScheduled(state.wobbleTimer);
+    state.wobbleTimer = null;
+    art.classList.remove('is-wobbling');
+    layer.classList.remove('is-landed');
+    layer.classList.add('is-resisting');
+    triggerResistanceSpark();
+    state.resistanceFallback = schedule(finishResistance, 950);
+  }
+
+  function attemptUpwardThrow() {
+    state.upwardThrowAttempts += 1;
+    if (state.upwardThrowAttempts <= 5) {
+      resistThrow();
+      return;
+    }
+    state.upwardThrowAttempts = 0;
+    throwHammer();
+  }
+
+  function finishFall() {
+    if (!state.falling) return;
+    state.falling = false;
+    clearScheduled(state.fallFallback);
+    state.fallFallback = null;
+    state.x = 0;
+    state.y = 0;
+    state.rotation = 0;
+    hammer.style.setProperty('--hammer-x', '0px');
+    hammer.style.setProperty('--hammer-y', '0px');
+    art.style.setProperty('--hammer-rotation', '0deg');
+    layer.classList.remove('is-falling');
+    layer.classList.add('is-landed');
+    if (state.dragging) {
+      state.startX = state.lastX;
+      state.startY = state.lastY;
+      state.velocityY = 0;
+    }
+    triggerImpact();
+  }
+
+  function dropBack() {
+    if (!layer.classList.contains('is-landed') || state.falling || state.throwing) return;
+    clearScheduled(state.slipTimer);
+    state.slipTimer = null;
+    state.falling = true;
+    clearScheduled(state.wobbleTimer);
+    state.wobbleTimer = null;
+    art.classList.remove('is-wobbling');
+    layer.classList.remove('is-landed');
+    layer.classList.add('is-falling');
+    state.fallFallback = schedule(finishFall, 1000);
+  }
+
+  function finishThrow() {
+    if (!state.throwing) return;
+    state.throwing = false;
+    clearScheduled(state.throwFallback);
+    state.throwFallback = null;
+    hammer.hidden = true;
+    layer.classList.remove('is-ascending', 'is-landed', 'is-flashing', 'is-visible');
+    clearLightning();
+    schedule(() => {
+      state.respawnDue = true;
+      startDropCycle();
+    }, 120000);
+  }
+
+  function throwHammer() {
+    if (!layer.classList.contains('is-landed') || state.throwing || state.falling || state.resisting) return;
+    state.throwing = true;
+    state.upwardThrowAttempts = 0;
+    clearScheduled(state.wobbleTimer);
+    state.wobbleTimer = null;
+    art.classList.remove('is-wobbling');
+    layer.classList.remove('is-landed', 'is-flashing');
+    layer.classList.add('is-ascending');
+    state.throwFallback = schedule(finishThrow, 3200);
+  }
+
+  function updateDrag(event) {
+    if (state.falling) {
+      state.lastX = event.clientX;
+      state.lastY = event.clientY;
+      state.lastAt = performance.now();
+      return;
+    }
+    const dx = event.clientX - state.lastX;
+    const dy = event.clientY - state.lastY;
+    const now = performance.now();
+    const elapsed = Math.max(1, now - state.lastAt);
+    state.velocityY = dy / elapsed;
+    const footer = document.getElementById('holidayDecorFooter');
+    const footerWidth = footer?.getBoundingClientRect().width || 0;
+    const hammerWidth = hammer.getBoundingClientRect().width || 240;
+    const baseLeft = parseFloat(window.getComputedStyle(hammer).left) || 0;
+    const safeRight = Math.max(0, window.innerWidth - footerWidth - hammerWidth - baseLeft - 12);
+    const maxX = Math.min(20, safeRight);
+    state.x = Math.min(maxX, Math.max(-14, state.x + dx * .18));
+    state.y = Math.min(0, Math.max(-64, state.y + dy * .22));
+    state.rotation += dx * .8;
+    state.lastX = event.clientX;
+    state.lastY = event.clientY;
+    state.lastAt = now;
+    hammer.style.setProperty('--hammer-x', `${state.x}px`);
+    hammer.style.setProperty('--hammer-y', `${state.y}px`);
+    art.style.setProperty('--hammer-rotation', `${state.rotation}deg`);
+    if (state.y <= -44 && state.slipTimer === null) {
+      state.slipTimer = schedule(() => {
+        state.slipTimer = null;
+        if (state.dragging && state.y <= -40) dropBack();
+      }, 700);
+    } else if (state.y > -34) {
+      clearScheduled(state.slipTimer);
+      state.slipTimer = null;
+    }
+  }
+
+  function finishDrag(event, canThrow) {
+    if (!state.dragging) return;
+    if (event && event.pointerId === state.pointerId &&
+        (event.clientX !== state.lastX || event.clientY !== state.lastY)) updateDrag(event);
+    const pointerId = state.pointerId;
+    const upwardDistance = state.lastY - state.startY;
+    const shouldThrow = !state.falling && canThrow &&
+      (upwardDistance < -90 || state.velocityY < -.8);
+    state.dragging = false;
+    state.pointerId = null;
+    hammer.classList.remove('is-dragging');
+    clearScheduled(state.slipTimer);
+    state.slipTimer = null;
+    if (pointerId !== null && grab.hasPointerCapture(pointerId)) grab.releasePointerCapture(pointerId);
+    if (shouldThrow) {
+      attemptUpwardThrow();
+      return;
+    }
+    if (state.falling) return;
+    if (state.y < -6) {
+      dropBack();
+      return;
+    }
+    startWobble();
+  }
+
+  function onPointerDown(event) {
+    if (!event.isPrimary || !layer.classList.contains('is-landed') ||
+        state.throwing || state.falling) return;
+    event.preventDefault();
+    state.dragging = true;
+    state.pointerId = event.pointerId;
+    state.startX = state.lastX = event.clientX;
+    state.startY = state.lastY = event.clientY;
+    state.lastAt = performance.now();
+    state.velocityY = 0;
+    state.x = parseFloat(hammer.style.getPropertyValue('--hammer-x')) || 0;
+    state.y = parseFloat(hammer.style.getPropertyValue('--hammer-y')) || 0;
+    state.rotation = parseFloat(art.style.getPropertyValue('--hammer-rotation')) || 0;
+    hammer.classList.add('is-dragging');
+    grab.setPointerCapture(event.pointerId);
+  }
+
+  function onPointerMove(event) {
+    if (!state.dragging || event.pointerId !== state.pointerId) return;
+    event.preventDefault();
+    updateDrag(event);
+  }
+
+  function onPointerUp(event) {
+    if (event.pointerId !== state.pointerId) return;
+    finishDrag(event, true);
+  }
+
+  function onPointerCancel(event) {
+    if (event.pointerId !== state.pointerId) return;
+    finishDrag(event, false);
+  }
+
+  function onKeyboard(event) {
+    if (!layer.classList.contains('is-landed') || state.throwing || state.resisting || state.falling) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      event.preventDefault();
+      state.rotation = (parseFloat(art.style.getPropertyValue('--hammer-rotation')) || 0) +
+        (event.key === 'ArrowLeft' ? -45 : 45);
+      art.style.setProperty('--hammer-rotation', `${state.rotation}deg`);
+      startWobble();
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      attemptUpwardThrow();
+    }
+  }
+
+  function onAnimationEnd(event) {
+    if (event.target !== hammer) return;
+    if (event.animationName === 'mjolnirImpactDrop') {
+      layer.classList.remove('is-dropping');
+      layer.classList.add('is-landed');
+      triggerImpact();
+    } else if (event.animationName === 'mjolnirFallBack') {
+      finishFall();
+    } else if (event.animationName === 'mjolnirResistance') {
+      finishResistance();
+    } else if (event.animationName === 'mjolnirAscend') {
+      finishThrow();
+    }
+  }
+
+  function startWhenReady() {
+    if (state.cleaned || state.started ||
+        !document.body.classList.contains('auth-ready') ||
+        !document.body.classList.contains('app-ready')) return;
+    state.readyObserver?.disconnect();
+    if (!canAnimate()) return;
+    state.started = true;
+    startDropCycle();
+  }
+
+  function onResize() {
+    if (window.innerWidth <= 480) {
+      if (state.dragging) finishDrag(null, false);
+      return;
+    }
+    startWhenReady();
+    if (state.respawnDue) startDropCycle();
+  }
+
+  function onMotionChange() {
+    if (reducedMotion?.matches) return;
+    startWhenReady();
+    if (state.respawnDue) startDropCycle();
+  }
+
+  function cleanup() {
+    if (state.cleaned) return;
+    state.cleaned = true;
+    state.readyObserver?.disconnect();
+    state.unmountObserver?.disconnect();
+    controller.abort();
+    state.timers.forEach(timer => window.clearTimeout(timer));
+    state.timers.clear();
+    state.frames.forEach(frame => window.cancelAnimationFrame(frame));
+    state.frames.clear();
+    if (state.pointerId !== null && grab.hasPointerCapture(state.pointerId)) {
+      grab.releasePointerCapture(state.pointerId);
+    }
+    document.body.classList.remove('mjolnir-impact-shake');
+    clearLightning();
+  }
+
+  grab.addEventListener('pointerdown', onPointerDown, { signal: controller.signal });
+  grab.addEventListener('pointermove', onPointerMove, { signal: controller.signal });
+  grab.addEventListener('pointerup', onPointerUp, { signal: controller.signal });
+  grab.addEventListener('pointercancel', onPointerCancel, { signal: controller.signal });
+  grab.addEventListener('lostpointercapture', onPointerCancel, { signal: controller.signal });
+  grab.addEventListener('keydown', onKeyboard, { signal: controller.signal });
+  grab.addEventListener('click', event => {
+    if (event.detail === 0 && layer.classList.contains('is-landed')) startWobble();
+  }, { signal: controller.signal });
+  hammer.addEventListener('animationend', onAnimationEnd, { signal: controller.signal });
+  window.addEventListener('resize', onResize, { signal: controller.signal });
+  window.addEventListener('pagehide', cleanup, { once: true, signal: controller.signal });
+  reducedMotion?.addEventListener?.('change', onMotionChange, { signal: controller.signal });
+  state.readyObserver = new MutationObserver(startWhenReady);
+  state.readyObserver.observe(document.body, { attributes: true, attributeFilter: ['class'] });
+  state.unmountObserver = new MutationObserver(() => {
+    if (!layer.isConnected) cleanup();
+  });
+  state.unmountObserver.observe(document.body, { childList: true });
+  startWhenReady();
+}
+
+window.addEventListener('load', updateHolidayTreeToggle);
+mountHolidayDecorFooter();
+mountMjolnirImpact();

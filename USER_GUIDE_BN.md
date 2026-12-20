@@ -1,10 +1,10 @@
-# Umrah Builder — শুরু থেকে শেষ পর্যন্ত ব্যবহার নির্দেশিকা
+# Package Builder — শুরু থেকে শেষ পর্যন্ত ব্যবহার নির্দেশিকা
 
-এই গাইডে Umrah Builder-এর প্রধান কাজগুলো সহজ বাংলায় ধাপে ধাপে বলা হয়েছে। App-এর menu ও button-এর নাম অনেক জায়গায় English-এ থাকবে—গাইডে সেই নামগুলো **bold** করে দেখানো হয়েছে।
+এই গাইডে Package Builder-এর প্রধান কাজগুলো সহজ বাংলায় ধাপে ধাপে বলা হয়েছে। App-এর menu ও button-এর নাম অনেক জায়গায় English-এ থাকবে—গাইডে সেই নামগুলো **bold** করে দেখানো হয়েছে।
 
-## ১. Umrah Builder কী কাজে লাগে?
+## ১. Package Builder কী কাজে লাগে?
 
-Umrah Builder-এ travel lead/customer-এর তথ্য, Umrah বা vacation package, quotation, customer collection, vendor payment, follow-up, task, document এবং business report এক জায়গায় রাখা যায়।
+Package Builder-এ travel lead/customer-এর তথ্য, Umrah বা vacation package, quotation, customer collection, vendor payment, follow-up, task, document এবং business report এক জায়গায় রাখা যায়।
 
 ### সাধারণ কাজের ধারাবাহিকতা
 

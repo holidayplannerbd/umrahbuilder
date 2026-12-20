@@ -7,10 +7,42 @@ let followViewMode = 'kanban';       // 'kanban' | 'list'
 let followKanbanSortable = null;
 
 function normalizeLeadStatus(status) {
-  if (status === 'interested') return 'qualified';
-  if (status === 'quoted') return 'quoted';
-  if (status === 'payment_pending') return 'payment_pending';
-  return LEAD_STATUSES[status] ? status : 'new';
+  const raw = String(status || '').trim().toLowerCase();
+  const key = raw.replace(/[\s-]+/g, '_');
+  if (key === 'interested') return 'qualified';
+  if (key === 'quotation_sent') return 'quoted';
+  if (LEAD_STATUSES[key]) return key;
+  const matchingStatus = Object.entries(LEAD_STATUSES).find(([, config]) =>
+    String(config.label || '').trim().toLowerCase() === raw
+  );
+  return matchingStatus ? matchingStatus[0] : 'new';
+}
+
+function normalizeLeadPriority(priority) {
+  const value = String(priority || 'warm').trim().toLowerCase();
+  return ({ high: 'hot', medium: 'warm', low: 'cold' })[value] || value;
+}
+
+function normalizeFollowupDate(value) {
+  if (!value) return '';
+  if (typeof value === 'number' || /^\d{10,13}$/.test(String(value))) {
+    const raw = String(value);
+    const timestamp = Number(value) * (raw.length === 10 ? 1000 : 1);
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+  }
+  const raw = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+}
+
+function getFollowupDeadline(followup) {
+  return normalizeFollowupDate(followup.nextDate || followup.date);
+}
+
+function getFollowupEntryDate(followup) {
+  return normalizeFollowupDate(followup.date || followup.createdAt || followup.nextDate);
 }
 
 function isLeadOpen(f) {
@@ -22,7 +54,7 @@ function getLeadActivity(f) {
 }
 
 function isFollowupOverdue(f) {
-  const deadline = f.nextDate || f.date;
+  const deadline = getFollowupDeadline(f);
   return isLeadOpen(f) && deadline && deadline < today();
 }
 
@@ -89,9 +121,11 @@ function switchFollowTab(tab) {
     return;
   }
   currentFollowTab = tab;
+  const refreshButton = $('followRefreshButton');
+  if (refreshButton) refreshButton.style.display = tab === 'daily' ? 'none' : '';
   if (isStaff()) {
     ['followTabPackage', 'followTabLead', 'followTabReport', 'followAddLeadButton',
-      'fkControlSummary', 'fkFilters', 'fkKanban', 'fkList'].forEach(id => {
+      'followRefreshButton', 'fkControlSummary', 'fkFilters', 'fkKanban', 'fkList'].forEach(id => {
       const element = $(id);
       if (element) element.style.display = 'none';
     });
@@ -1377,11 +1411,20 @@ async function deleteActivity(activityId, event) {
 function followFilterAssignedChange(v) { followFilterAssigned = v || 'all'; renderFollowups(); }
 function followFilterStatusChange(v) { followFilterStatus = v || 'all'; renderFollowups(); }
 function followFilterPriorityChange(v) { followFilterPriority = v || 'all'; renderFollowups(); }
-function followFilterDateChange(v) { followFilterDateRange = v || 'all'; renderFollowups(); }
-function followSearchChange(v) { followSearchQuery = String(v || '').toLowerCase(); renderFollowups(); }
+function followFilterDateChange(v) {
+  followFilterDateRange = v || 'all';
+  followFilterDateFrom = '';
+  followFilterDateTo = '';
+  if ($('followFilterDateFrom')) $('followFilterDateFrom').value = '';
+  if ($('followFilterDateTo')) $('followFilterDateTo').value = '';
+  renderFollowups();
+}
+function followSearchChange(v) { followSearchQuery = String(v || '').trim().toLowerCase(); renderFollowups(); }
 function followDateRangeChange() {
   followFilterDateFrom = $('followFilterDateFrom')?.value || '';
   followFilterDateTo = $('followFilterDateTo')?.value || '';
+  followFilterDateRange = 'all';
+  if ($('followFilterDate')) $('followFilterDate').value = 'all';
   renderFollowups();
 }
 function followFilterServiceChange(v) { followFilterService = v || 'all'; renderFollowups(); }
@@ -1410,59 +1453,63 @@ function clearFollowFilters() {
 
 function getFilteredFollowups() {
   const todayStr = today();
-  const weekEnd = new Date();
+  const weekEnd = new Date(`${todayStr}T00:00:00`);
   weekEnd.setDate(weekEnd.getDate() + 7);
-  const weekEndStr = weekEnd.toISOString().slice(0, 10);
+  const weekEndStr = [
+    weekEnd.getFullYear(),
+    String(weekEnd.getMonth() + 1).padStart(2, '0'),
+    String(weekEnd.getDate()).padStart(2, '0')
+  ].join('-');
 
-  let list = STORE.followups.slice();
+  let list = (STORE.followups || []).filter(Boolean);
 
   if (followFilterAssigned !== 'all') {
     list = list.filter(f => String(f.assignedTo || '') === String(followFilterAssigned));
   }
   if (followFilterPriority !== 'all') {
     list = list.filter(f => {
-      const priority = f.priority || 'warm';
-      if (followFilterPriority === 'hot') return ['hot', 'high'].includes(priority);
-      if (followFilterPriority === 'warm') return ['warm', 'medium'].includes(priority);
-      if (followFilterPriority === 'cold') return ['cold', 'low'].includes(priority);
-      return priority === followFilterPriority;
+      return normalizeLeadPriority(f.priority) === followFilterPriority;
     });
   }
   if (followFilterStatus !== 'all') {
     list = list.filter(f => normalizeLeadStatus(f.status) === followFilterStatus);
   }
   if (followFilterService !== 'all') {
-    list = list.filter(f => (f.serviceInterest || '') === followFilterService);
+    list = list.filter(f =>
+      String(f.serviceInterest || '').trim().toLowerCase() === String(followFilterService).trim().toLowerCase()
+    );
   }
   if (followFilterCampaign !== 'all') {
-    list = list.filter(f => (f.campaign || '') === followFilterCampaign);
+    list = list.filter(f =>
+      String(f.campaign || '').trim().toLowerCase() === String(followFilterCampaign).trim().toLowerCase()
+    );
   }
   if (followFilterDateRange === 'today') {
-    list = list.filter(f => (f.nextDate || f.date) === todayStr && !f.completed);
+    list = list.filter(f => getFollowupDeadline(f) === todayStr && isLeadOpen(f));
   } else if (followFilterDateRange === 'week') {
     list = list.filter(f => {
-      const deadline = f.nextDate || f.date;
-      return deadline && deadline >= todayStr && deadline <= weekEndStr && !f.completed;
+      const deadline = getFollowupDeadline(f);
+      return deadline && deadline >= todayStr && deadline <= weekEndStr && isLeadOpen(f);
     });
   } else if (followFilterDateRange === 'overdue') {
     list = list.filter(isFollowupOverdue);
   }
   if (followFilterDateFrom) {
-    list = list.filter(f => (f.nextDate || f.date || '') >= followFilterDateFrom);
+    list = list.filter(f => getFollowupEntryDate(f) >= followFilterDateFrom);
   }
   if (followFilterDateTo) {
-    list = list.filter(f => (f.nextDate || f.date || '') <= followFilterDateTo);
+    list = list.filter(f => getFollowupEntryDate(f) <= followFilterDateTo);
   }
 
   if (followSearchQuery) {
     const q = followSearchQuery;
-    list = list.filter(f =>
-      (f.name || '').toLowerCase().includes(q) ||
-      (f.phone || '').toLowerCase().includes(q) ||
-      (f.email || '').toLowerCase().includes(q) ||
-      (f.subject || '').toLowerCase().includes(q) ||
-      (f.tags || []).some(t => t.toLowerCase().includes(q))
-    );
+    list = list.filter(f => {
+      const tags = Array.isArray(f.tags)
+        ? f.tags
+        : String(f.tags || '').split(',');
+      return [f.name, f.phone, f.email, f.subject, ...tags]
+        .some(value => String(value || '').toLowerCase().includes(q));
+    });
   }
 
   return list;
@@ -1605,7 +1652,10 @@ function renderFollowups() {
   const serviceEl = $('followFilterService');
   if (serviceEl) {
     const cur = serviceEl.value || 'all';
-    const services = [...new Set((STORE.followups || []).map(f => f.serviceInterest).filter(Boolean))].sort();
+    const services = [...new Map((STORE.followups || [])
+      .map(f => String(f.serviceInterest || '').trim())
+      .filter(Boolean)
+      .map(value => [value.toLowerCase(), value])).values()].sort();
     serviceEl.innerHTML = '<option value="all">🧳 All Services</option>' +
       services.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
     serviceEl.value = cur;
@@ -1614,7 +1664,10 @@ function renderFollowups() {
   const campaignEl = $('followFilterCampaign');
   if (campaignEl) {
     const cur = campaignEl.value || 'all';
-    const campaigns = [...new Set((STORE.followups || []).map(f => f.campaign).filter(Boolean))].sort();
+    const campaigns = [...new Map((STORE.followups || [])
+      .map(f => String(f.campaign || '').trim())
+      .filter(Boolean)
+      .map(value => [value.toLowerCase(), value])).values()].sort();
     campaignEl.innerHTML = '<option value="all">📣 All Campaigns</option>' +
       campaigns.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
     campaignEl.value = cur;
@@ -1625,7 +1678,7 @@ function renderFollowups() {
   /* Header sub */
   const allFollowups = STORE.followups || [];
   const activeCount = allFollowups.filter(f => !f.completed).length;
-  const wonCount = allFollowups.filter(f => f.status === 'won').length;
+  const wonCount = allFollowups.filter(f => normalizeLeadStatus(f.status) === 'won').length;
   const totalValue = allFollowups.filter(f => !f.completed).reduce((s, f) => s + (Number(f.estimatedValue) || 0), 0);
   const subEl = $('fkHeaderSub');
   if (subEl) {
@@ -1633,11 +1686,64 @@ function renderFollowups() {
   }
 
   const filtered = getFilteredFollowups();
+  const resultCount = $('fkFilterResultCount');
+  if (resultCount) {
+    resultCount.textContent = `Showing ${filtered.length} of ${allFollowups.length} entries`;
+  }
 
   if (followViewMode === 'kanban') {
     renderKanban(filtered);
   } else {
     renderListView(filtered);
+  }
+}
+
+async function refreshFollowups() {
+  if (!isAdmin() && !isStaff()) {
+    toast('You do not have permission to refresh follow-ups.', 'error');
+    return;
+  }
+  if (currentFollowTab === 'daily') {
+    await refreshDailyLeadEntries();
+    return;
+  }
+
+  const button = $('followRefreshButton');
+  const originalText = button?.textContent || '↻ Refresh';
+  if (button) {
+    button.disabled = true;
+    button.textContent = '↻ Refreshing...';
+    button.setAttribute('aria-busy', 'true');
+  }
+
+  try {
+    if (typeof collectionCache !== 'undefined') {
+      collectionCache.delete(STORES.packages);
+      if (currentFollowTab !== 'package') collectionCache.delete(STORES.followups);
+    }
+
+    if (currentFollowTab === 'package') {
+      STORE.packages = await dbGetAll(STORES.packages);
+    } else {
+      const [followups, packages] = await Promise.all([
+        dbGetAll(STORES.followups),
+        dbGetAll(STORES.packages)
+      ]);
+      STORE.followups = followups;
+      STORE.packages = packages;
+    }
+
+    renderFollowups();
+    updateSidebarBadges();
+    toast('✅ Follow-ups refreshed');
+  } catch (e) {
+    toast('Refresh failed: ' + e.message, 'error');
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = originalText;
+      button.removeAttribute('aria-busy');
+    }
   }
 }
 
@@ -1652,7 +1758,7 @@ function renderKanban(filtered) {
   const groups = {};
   Object.keys(LEAD_STATUSES).forEach(k => groups[k] = []);
   filtered.forEach(f => {
-    const s = f.status || 'new';
+    const s = normalizeLeadStatus(f.status);
     if (groups[s]) groups[s].push(f);
     else groups['new'].push(f);
   });
@@ -1824,8 +1930,8 @@ function renderListView(filtered) {
   }
 
   el.innerHTML = filtered.map(f => {
-    const status = LEAD_STATUSES[f.status || 'new'] || LEAD_STATUSES.new;
     const statusKey = normalizeLeadStatus(f.status);
+    const status = LEAD_STATUSES[statusKey] || LEAD_STATUSES.new;
     const statusResolved = LEAD_STATUSES[statusKey] || LEAD_STATUSES.new;
     const isOverdue = isFollowupOverdue(f);
     const assignedName = getAssignedName(f.assignedTo);

@@ -150,18 +150,35 @@ function renderAnalytics() {
       : entries.map(([t, d]) => `<div class="an-list-row"><span class="name">${esc(t)} (${d.count})</span><span class="val">${fmt(d.revenue)} · +${fmt(d.profit)}</span></div>`).join('');
   }
 
-  renderAnalyticsTable(activePackages);
+  renderAnalyticsTable(packages);
   renderAnalyticsCharts(activePackages, statusCounts);
 }
 
 /* ==================== ANALYTICS TABLE ==================== */
-function renderAnalyticsTable(activePackages) {
+function getAnalyticsPackageDate(pkg) {
+  const value = pkg.checkIn || pkg.start || pkg.createdAt;
+  if (!value) return '';
+
+  if (typeof value === 'number' || /^\d{10,13}$/.test(String(value))) {
+    const timestamp = Number(value);
+    const date = new Date(String(value).length === 10 ? timestamp * 1000 : timestamp);
+    return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+  }
+
+  const dateValue = String(value);
+  if (/^\d{4}-\d{2}-\d{2}/.test(dateValue)) return dateValue.slice(0, 10);
+
+  const date = new Date(dateValue);
+  return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
+}
+
+function renderAnalyticsTable(packages) {
   const tbody = $('analyticsTableBody');
   if (!tbody) return;
 
-  let filtered = activePackages.slice();
-  if (analyticsFilterFrom) filtered = filtered.filter(p => (p.checkIn || p.start || p.createdAt) >= analyticsFilterFrom);
-  if (analyticsFilterTo) filtered = filtered.filter(p => (p.checkIn || p.start || p.createdAt) <= analyticsFilterTo);
+  let filtered = packages.slice();
+  if (analyticsFilterFrom) filtered = filtered.filter(p => getAnalyticsPackageDate(p) >= analyticsFilterFrom);
+  if (analyticsFilterTo) filtered = filtered.filter(p => getAnalyticsPackageDate(p) <= analyticsFilterTo);
 
   if ($('anPkgCountBadge')) $('anPkgCountBadge').textContent = filtered.length + ' packages';
 
@@ -187,7 +204,7 @@ function renderAnalyticsTable(activePackages) {
     });
 
     const due = Math.max(0, customerSell - received);
-    const pkgDate = p.checkIn || p.start || (p.createdAt ? new Date(p.createdAt).toISOString().slice(0, 10) : '—');
+    const pkgDate = getAnalyticsPackageDate(p) || '—';
 
     return `<tr onclick="openFinancialDetail(${p.id})">
       <td><div class="cell-sub" style="color:var(--primary);font-weight:800">${esc(p.refNo || '—')}</div></td>
@@ -208,11 +225,11 @@ function renderAnalyticsTable(activePackages) {
 }
 
 /* ==================== FILTER HELPERS ==================== */
-function filterFinancialSummary() {
+function filterFinancialSummary(showNotification = true) {
   analyticsFilterFrom = $('finSummaryDateFrom')?.value || null;
   analyticsFilterTo = $('finSummaryDateTo')?.value || null;
-  renderAnalytics();
-  toast('🔍 Filter applied', 'info');
+  renderAnalyticsTable(STORE.packages || []);
+  if (showNotification) toast('🔍 Filter applied', 'info');
 }
 
 function clearFinancialFilter() {
@@ -220,7 +237,7 @@ function clearFinancialFilter() {
   analyticsFilterTo = null;
   if ($('finSummaryDateFrom')) $('finSummaryDateFrom').value = '';
   if ($('finSummaryDateTo')) $('finSummaryDateTo').value = '';
-  renderAnalytics();
+  renderAnalyticsTable(STORE.packages || []);
   toast('↻ Filter cleared', 'info');
 }
 

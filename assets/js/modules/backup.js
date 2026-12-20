@@ -198,7 +198,7 @@ function validateBackup(backup) {
   const isLegacyBackup = backup?.format === LEGACY_BACKUP_FORMAT && backup.version === 1;
   if ((!isFullBackup && !isLegacyBackup)
     || !backup.collections || typeof backup.collections !== 'object' || Array.isArray(backup.collections)) {
-    throw new Error('This is not a supported Umrah Builder backup.');
+    throw new Error('This is not a supported Package Builder backup.');
   }
   if (isLegacyBackup && backup.accounting !== undefined
     && (!backup.accounting || typeof backup.accounting !== 'object' || Array.isArray(backup.accounting))) {

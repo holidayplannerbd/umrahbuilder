@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>🔐 Sign In — Umrah Package Builder</title>
+<title>🔐 Sign In — Package Builder</title>
 <link rel="icon" type="image/svg+xml" href="images/favicon.svg">
 <script>
   if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') {
@@ -19,7 +19,7 @@
 
 <style>
 /* ============================================================
-   HOLIDAY PLANNER LOGIN — Umrah Package Builder
+   HOLIDAY PLANNER LOGIN — Package Builder
    ============================================================ */
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -858,7 +858,7 @@ body {
       <div class="brand-fallback-icon">🕋</div>
       <div class="brand-fallback-text">Holiday Planner</div>
     </div>
-    <h1 class="brand-title">Umrah Package Builder</h1>
+    <h1 class="brand-title">Package Builder</h1>
   </div>
 
   <!-- Sign In / Sign up -->
@@ -1411,7 +1411,7 @@ body {
       if (waNumber.startsWith('0')) waNumber = '88' + waNumber;
       else if (waNumber.startsWith('1') && waNumber.length === 10) waNumber = '880' + waNumber;
 
-      const message = encodeURIComponent('Hello Junayet! I want to create an account on Umrah Package Builder.');
+      const message = encodeURIComponent('Hello Junayet! I want to create an account on Package Builder.');
       waBtn.href = `https://wa.me/${waNumber}?text=${message}`;
     }
 

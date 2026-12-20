@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Umrah Builder — Dashboard</title>
+<title>Package Builder — Dashboard</title>
 <link rel="icon" type="image/svg+xml" href="images/favicon.svg">
 <script>
   // Prevent routine application diagnostics from exposing data in production console.
@@ -36,7 +36,7 @@
 <link rel="stylesheet" href="assets/css/responsive.css?v=20261207-mobile-nav">
 <link rel="stylesheet" href="assets/css/tasks.css">
 <link rel="stylesheet" href="assets/css/builder-fix.css">
-<link rel="stylesheet" href="assets/css/winter-effects.css?v=20261213-header-trim">
+<link rel="stylesheet" href="assets/css/winter-effects.css?v=20261220-hammer-only-final">
 </head>
 <body>
 
@@ -54,13 +54,134 @@
   body.auth-ready.app-ready #authLoading { display: none !important; }
 </style>
 
+<div class="holiday-tree-overlay" aria-hidden="true">
+  <img src="images/christmas-tree-overlay.png" alt="">
+  <span class="holiday-tree-snow-base"></span>
+  <svg class="holiday-tree-footprints" viewBox="0 0 120 44" aria-hidden="true">
+    <g fill="#eef6fb" stroke="#b9cdd9" stroke-opacity=".62" stroke-width=".8">
+      <ellipse cx="12" cy="33" rx="3.3" ry="5.2" transform="rotate(-18 12 33)"/>
+      <ellipse cx="22" cy="25" rx="3.3" ry="5.2" transform="rotate(18 22 25)"/>
+      <ellipse cx="40" cy="31" rx="3.3" ry="5.2" transform="rotate(-18 40 31)"/>
+      <ellipse cx="50" cy="23" rx="3.3" ry="5.2" transform="rotate(18 50 23)"/>
+      <ellipse cx="68" cy="29" rx="3.3" ry="5.2" transform="rotate(-18 68 29)"/>
+      <ellipse cx="78" cy="21" rx="3.3" ry="5.2" transform="rotate(18 78 21)"/>
+    </g>
+  </svg>
+  <svg class="holiday-tree-gifts" viewBox="0 0 150 88" aria-hidden="true">
+    <defs>
+      <linearGradient id="holidayGiftRed" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#df5449"/>
+        <stop offset="1" stop-color="#922a2a"/>
+      </linearGradient>
+      <linearGradient id="holidayGiftGold" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#ffe4a0"/>
+        <stop offset="1" stop-color="#c9943e"/>
+      </linearGradient>
+      <linearGradient id="holidayGiftGreen" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#3c7851"/>
+        <stop offset="1" stop-color="#1b4834"/>
+      </linearGradient>
+      <filter id="holidayGiftShadow" x="-30%" y="-30%" width="160%" height="180%">
+        <feDropShadow dx="0" dy="2" stdDeviation="2" flood-color="#17251c" flood-opacity=".28"/>
+      </filter>
+    </defs>
+    <g filter="url(#holidayGiftShadow)">
+      <path d="M8 54h48v28H8z" fill="url(#holidayGiftRed)"/>
+      <path d="M5 48h54v10H5z" fill="#b63b37"/>
+      <path d="M28 48h9v34h-9z" fill="url(#holidayGiftGold)"/>
+      <path d="M32 48c-19-3-15-17-7-15 5 1 8 8 8 15Zm1 0c18-3 15-17 7-15-5 1-8 8-8 15Z" fill="none" stroke="#f8d887" stroke-width="4"/>
+
+      <path d="M48 40h58v42H48z" fill="url(#holidayGiftGreen)"/>
+      <path d="M44 32h66v12H44z" fill="#2c6243"/>
+      <path d="M72 32h10v50H72z" fill="url(#holidayGiftGold)"/>
+      <path d="M77 32c-20-4-16-19-8-17 5 1 8 9 8 17Zm1 0c19-4 16-19 8-17-5 1-8 9-8 17Z" fill="none" stroke="#e9c16f" stroke-width="4"/>
+
+      <path d="M101 56h39v26h-39z" fill="url(#holidayGiftGold)"/>
+      <path d="M98 50h45v10H98z" fill="#c99546"/>
+      <path d="M115 50h8v32h-8z" fill="url(#holidayGiftRed)"/>
+      <path d="M119 50c-15-3-12-14-6-13 4 1 6 7 6 13Zm1 0c14-3 12-14 6-13-4 1-6 7-6 13Z" fill="none" stroke="#b53a35" stroke-width="3.5"/>
+    </g>
+  </svg>
+  <svg class="holiday-tree-lantern" viewBox="0 0 56 82" aria-hidden="true">
+    <defs>
+      <linearGradient id="holidayLanternFrame" x1="0" y1="0" x2="1" y2="1">
+        <stop stop-color="#f8dfa0"/>
+        <stop offset=".46" stop-color="#b68134"/>
+        <stop offset="1" stop-color="#efd18a"/>
+      </linearGradient>
+      <radialGradient id="holidayLanternGlow">
+        <stop stop-color="#fff5c3"/>
+        <stop offset=".42" stop-color="#ffc55e"/>
+        <stop offset="1" stop-color="#e58a2e"/>
+      </radialGradient>
+    </defs>
+    <path d="M20 14c0-12 16-12 16 0" fill="none" stroke="url(#holidayLanternFrame)" stroke-width="3"/>
+    <path d="M18 18h20l-3 7H21z" fill="#b88438" stroke="#f4d997" stroke-width="1.5"/>
+    <path d="M20 25h16l5 29-8 9H23l-8-9z" fill="#a96c2d" fill-opacity=".72" stroke="url(#holidayLanternFrame)" stroke-width="2"/>
+    <path d="M23 29h10l4 23-5 6h-8l-5-6z" fill="url(#holidayLanternGlow)" opacity=".94"/>
+    <path d="M20 34h17M19 47h19" stroke="#f3d28c" stroke-width="1.5" opacity=".8"/>
+    <path d="m23 63 5 7 5-7" fill="#bd873a" stroke="#f5dda0" stroke-width="1.5"/>
+    <circle cx="28" cy="74" r="2.5" fill="#e5c27b"/>
+  </svg>
+  <span class="holiday-tree-light holiday-tree-light-one"></span>
+  <span class="holiday-tree-light holiday-tree-light-two"></span>
+  <span class="holiday-tree-light holiday-tree-light-three"></span>
+  <span class="holiday-tree-twinkle holiday-tree-twinkle-one">✦</span>
+  <span class="holiday-tree-twinkle holiday-tree-twinkle-two">✧</span>
+</div>
+<div class="holiday-tree-overlay holiday-tree-overlay--left" aria-hidden="true">
+  <img src="images/christmas-tree-overlay.png" alt="">
+  <span class="holiday-tree-snow-base"></span>
+  <svg class="holiday-tree-gifts" viewBox="0 0 100 52" aria-hidden="true">
+    <g stroke="#fff1ce" stroke-opacity=".72" stroke-width="1">
+      <path d="M8 25h34v23H8z" fill="#b63b37"/>
+      <path d="M5 19h40v8H5z" fill="#d64e43"/>
+      <path d="M22 19h7v29h-7z" fill="#f3d17b" stroke="none"/>
+      <path d="M25 19c-13-2-10-12-5-11 3 1 5 5 5 11Zm1 0c13-2 10-12 5-11-3 1-5 5-5 11Z" fill="none" stroke="#f3d17b" stroke-width="2.5"/>
+
+      <path d="M52 18h38v30H52z" fill="#286346"/>
+      <path d="M49 11h44v9H49z" fill="#397b55"/>
+      <path d="M68 11h7v37h-7z" fill="#e8c373" stroke="none"/>
+      <path d="M71 11c-14-2-11-13-6-12 3 1 6 6 6 12Zm1 0c14-2 11-13 6-12-3 1-6 6-6 12Z" fill="none" stroke="#e8c373" stroke-width="2.5"/>
+    </g>
+  </svg>
+  <span class="holiday-tree-twinkle holiday-tree-twinkle-one">✦</span>
+</div>
+<div class="holiday-nativity-scene" aria-hidden="true">
+  <img src="images/nativity-panorama.png?v=20261220-transparent-footer" alt="">
+  <span class="holiday-nativity-star">✦</span>
+</div>
+<div class="holiday-decor-footer" id="holidayDecorFooter" aria-hidden="true">
+  <div class="holiday-scene-snow" aria-hidden="true">
+    <span class="holiday-scene-snowflake snowflake-one">❄</span>
+    <span class="holiday-scene-snowflake snowflake-two">❄</span>
+    <span class="holiday-scene-snowflake snowflake-three">❄</span>
+    <span class="holiday-scene-snowflake snowflake-four">❄</span>
+  </div>
+</div>
+<div class="mjolnir-impact-layer" id="mjolnirImpactLayer" hidden>
+  <canvas class="mjolnir-lightning-canvas" id="mjolnirLightningCanvas" aria-hidden="true"></canvas>
+  <svg class="mjolnir-ground-crack" viewBox="0 0 240 64" aria-hidden="true">
+    <path d="M116 3 108 17 119 23 103 34 110 43 94 58M119 23 132 32 125 43 142 58M103 34 84 30 75 40 56 41M132 32 151 27 161 36 183 34M110 43 122 48 116 60M94 58 77 54 68 62M142 58 159 53 171 61M84 30 78 21M151 27 157 17" />
+    <path d="M116 3 108 17 119 23 103 34 110 43 94 58M119 23 132 32 125 43 142 58M103 34 84 30 75 40 56 41M132 32 151 27 161 36 183 34" />
+  </svg>
+  <div class="mjolnir-impact-hammer" id="mjolnirImpactHammer">
+    <div class="mjolnir-impact-art">
+      <img src="images/thunder-hammer-impact.png?v=20261220-weighted-hammer" alt="" aria-hidden="true" draggable="false">
+      <button class="mjolnir-hammer-grab" id="mjolnirHammerGrab" type="button"
+        aria-label="Grab and rotate the hammer. It takes six upward throws to lift it away."
+        title="Drag to rotate; the hammer resists the first five upward throws"></button>
+    </div>
+  </div>
+</div>
+
 <div class="app">
 
 <!-- ============ SIDEBAR ============ -->
 <aside class="sb" id="mainSidebar" aria-label="Main navigation">
   <div class="brand">
     <img class="brand-logo" src="images/holiday-planner-logo.png" alt="Holiday Planner">
-    <div class="btxt">Umrah Builder<span>Premium Suite</span></div>
+    <div class="btxt">Package Builder<span>Premium Suite</span></div>
   </div>
 
   <div class="sb-section">Main Menu</div>
@@ -234,6 +355,9 @@
         <button type="button" class="icon-btn global-search-mobile" onclick="openGlobalSearch()" aria-label="Search all records" title="Search all records">⌕</button>
         <button type="button" class="winter-effect-toggle" id="winterEffectToggle" onclick="toggleWinterDashboardEffect()" aria-pressed="true" hidden>
           <span class="winter-toggle-snowflake" aria-hidden="true">❄</span><span id="winterEffectToggleLabel">Snow on</span><span class="winter-toggle-indicator" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="holiday-tree-toggle" id="holidayTreeToggle" onclick="toggleHolidayTree()" aria-pressed="true" hidden>
+          <span aria-hidden="true">🎄</span><span id="holidayTreeToggleLabel">Tree on</span><span class="winter-toggle-indicator" aria-hidden="true"></span>
         </button>
         <div class="notification-wrapper">
           <button class="icon-btn notification-btn" id="notificationBtn" onclick="toggleNotifications(event)" title="Notifications">🔔<span class="notification-badge" id="notifBadge" style="display:none">0</span></button>
@@ -422,9 +546,9 @@
           <div class="an-card-head" style="flex-wrap:wrap;gap:10px">
             <h3>📋 All Packages Financial Summary</h3>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-              <input type="date" id="finSummaryDateFrom" class="filter-select" style="font-size:12px;min-width:130px">
+              <input type="date" id="finSummaryDateFrom" class="filter-select" style="font-size:12px;min-width:130px" onchange="filterFinancialSummary(false)">
               <span style="font-size:12px;color:var(--text-3)">→</span>
-              <input type="date" id="finSummaryDateTo" class="filter-select" style="font-size:12px;min-width:130px">
+              <input type="date" id="finSummaryDateTo" class="filter-select" style="font-size:12px;min-width:130px" onchange="filterFinancialSummary(false)">
               <button class="btn btn-primary btn-sm" onclick="filterFinancialSummary()">🔍 Filter</button>
               <button class="btn btn-ghost btn-sm" onclick="clearFinancialFilter()">↻ Clear</button>
               <span class="an-badge" id="anPkgCountBadge">0 packages</span>
@@ -475,6 +599,7 @@
             <button class="btn btn-secondary btn-sm" onclick="switchFollowTab('lead')" id="followTabLead">👤 Leads</button>
             <button class="btn btn-ghost btn-sm" onclick="switchFollowTab('daily')" id="followTabDaily">📅 Daily Entry</button>
             <button class="btn btn-secondary btn-sm" onclick="openLeadReport()" id="followTabReport">📊 Report</button>
+            <button class="btn btn-ghost btn-sm" onclick="refreshFollowups()" id="followRefreshButton" title="Reload follow-up data">↻ Refresh</button>
             <button class="btn btn-primary btn-sm" onclick="openFollowSetup()" id="followAddLeadButton">➕ Add Lead</button>
           </div>
         </div>
@@ -495,6 +620,7 @@
             <select id="followFilterService" class="fk-filter-select" onchange="followFilterServiceChange(this.value)"><option value="all">🧳 All Services</option></select>
             <select id="followFilterCampaign" class="fk-filter-select" onchange="followFilterCampaignChange(this.value)"><option value="all">📣 All Campaigns</option></select>
           <button class="btn btn-ghost btn-sm" onclick="clearFollowFilters()" title="Clear filters">↻ Reset</button>
+            <span id="fkFilterResultCount" aria-live="polite" style="font-size:11px;font-weight:700;color:var(--text-3);white-space:nowrap"></span>
           <div style="flex:1"></div>
           <div class="fk-view-toggle"><button class="fk-view-btn act" id="fkViewKanban" onclick="switchFollowView('kanban')" title="Kanban">▦</button><button class="fk-view-btn" id="fkViewList" onclick="switchFollowView('list')" title="List">☰</button></div>
         </div>
@@ -2488,7 +2614,7 @@ Cancellation within 24 hours: No refund</textarea></div>
 
 <!-- 5. PAGES -->
 <script defer src="assets/js/pages/dashboard.js"></script>
-<script defer src="assets/js/modules/winter-effects.js?v=20261213-header-trim"></script>
+<script defer src="assets/js/modules/winter-effects.js?v=20261220-hammer-only-final"></script>
 <script defer src="assets/js/pages/analytics.js"></script>
 <script defer src="assets/js/pages/packages.js"></script>
 <script defer src="assets/js/pages/followups.js"></script>
